@@ -1,4 +1,4 @@
-import { type OwnVideoDTO, UPLOAD_LIMITS, type Visibility } from '@reelstack/shared'
+import { type Category, type OwnVideoDTO, UPLOAD_LIMITS, type Visibility } from '@reelstack/shared'
 import { CheckIcon, ClockIcon, FileVideoIcon, RotateCcwIcon, UploadCloudIcon, XIcon } from 'lucide-react'
 import { motion } from 'motion/react'
 import { type DragEvent, useEffect, useRef, useState } from 'react'
@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import StageBadge from '@/components/videos/StageBadge'
+import CategoryPicker from '@/components/videos/CategoryPicker'
 import VisibilityPicker from '@/components/videos/VisibilityPicker'
 import { isActive, videoStage } from '@/components/videos/stage'
 import { formatBytes, formatDuration, formatEta } from '@/lib/format'
@@ -98,11 +99,12 @@ export default function Upload() {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [visibility, setVisibility] = useState<Visibility>('public')
+  const [category, setCategory] = useState<Category | null>(null)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
-  const details = useRef({ title, description, visibility, dirty })
+  const details = useRef({ title, description, visibility, category, dirty })
   useEffect(() => {
-    details.current = { title, description, visibility, dirty }
+    details.current = { title, description, visibility, category, dirty }
   })
 
   const videoId = phase.kind === 'uploading' || phase.kind === 'done' ? phase.video.id : null
@@ -140,7 +142,7 @@ export default function Upload() {
     let video: OwnVideoDTO | null = null
     try {
       const d = details.current
-      const session = await startUpload({ fileName: file.name, sizeBytes: file.size, contentType, title: d.title, description: d.description, visibility: d.visibility })
+      const session = await startUpload({ fileName: file.name, sizeBytes: file.size, contentType, title: d.title, description: d.description, category: d.category, visibility: d.visibility })
       video = session.video
       if (ctrl.signal.aborted) throw new UploadAbortedError() // cancelled while preparing
       const zero = { loaded: 0, total: file.size, speed: 0, eta: null }
@@ -158,7 +160,7 @@ export default function Upload() {
           if (latest.dirty) {
             // The file is safe even if this fails: the form stays unsaved.
             try {
-              done = await updateVideo(id, { title: latest.title, description: latest.description, visibility: latest.visibility })
+              done = await updateVideo(id, { title: latest.title, description: latest.description, visibility: latest.visibility, ...(latest.category && { category: latest.category }) })
               setDirty(false)
             } catch (e) {
               toast.error('Your video uploaded, but its details weren’t saved', { description: apiError(e).message })
@@ -190,7 +192,7 @@ export default function Upload() {
     setDescription('')
     setVisibility('public')
     setDirty(false)
-    details.current = { title: titleFrom(f.name), description: '', visibility: 'public', dirty: false }
+    details.current = { title: titleFrom(f.name), description: '', visibility: 'public', category, dirty: false }
     void begin(f)
   }
 
@@ -209,7 +211,7 @@ export default function Upload() {
     if (!videoId) return
     setSaving(true)
     try {
-      const video = await updateVideo(videoId, { title, description, visibility })
+      const video = await updateVideo(videoId, { title, description, visibility, ...(category && { category }) })
       setDirty(false)
       setPhase((p) => (p.kind === 'uploading' || p.kind === 'done' ? { ...p, video } : p))
       toast.success('Details saved')
@@ -369,6 +371,8 @@ export default function Upload() {
               placeholder="What's it about? Chapters and timestamps help people find their way."
             />
           </div>
+          <CategoryPicker value={category} onChange={edit(setCategory)} />
+          {!category && <p className="-mt-2 text-xs text-muted-foreground">Pick a category so people find it on Home and in Explore.</p>}
           <VisibilityPicker value={visibility} onChange={edit(setVisibility)} />
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-glass-border pt-4">
             <p className="text-xs text-muted-foreground">

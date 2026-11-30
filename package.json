@@ -17,7 +17,8 @@
     "infra:up": "docker compose up -d --wait",
     "infra:down": "docker compose down",
     "user:role": "npm run build -w shared && npm run user:role -w server --",
-    "seed:demo": "npm run build -w shared && npm run seed:demo -w server"
+    "seed:demo": "npm run build -w shared && npm run seed:demo -w server",
+    "seed:videos": "npm run build -w shared && npm run seed:videos -w server --"
   },
   "devDependencies": {
     "concurrently": "^10.0.3",

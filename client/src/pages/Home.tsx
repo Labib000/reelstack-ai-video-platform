@@ -1,13 +1,16 @@
-import type { MomentDTO, VideoDetailDTO, VideoSummaryDTO } from '@reelstack/shared'
+import type { VideoSummaryDTO } from '@reelstack/shared'
+import { UploadIcon } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 
-import MomentQuote from '@/components/media/MomentQuote'
+import { fetchFeed, fetchForYou, fetchPopular } from '@/api/catalog'
+import EmptyState from '@/components/EmptyState'
 import Shelf, { ShelfItem } from '@/components/media/Shelf'
 import Stage from '@/components/media/Stage'
 import VideoCard from '@/components/media/VideoCard'
-import { CATEGORIES, type Shelf as ShelfData, getFeatured, getSubscriptionFeed, listHeardThisWeek, listShelves } from '@/data'
+import { Button } from '@/components/ui/button'
+import { CATEGORIES, type Shelf as ShelfData, getSubscriptionFeed, isCategory, listCategoryShelves } from '@/data'
 import { useLibrary } from '@/hooks/use-library'
 import { useVideos } from '@/hooks/use-videos'
 import { cn } from '@/lib/utils'
@@ -29,13 +32,32 @@ function Ranked({ rank, video }: { rank: number; video: VideoSummaryDTO }) {
   )
 }
 
+function CardShelf({ title, href, subtitle, videos, progress }: { title: string; href?: string; subtitle?: string; videos: VideoSummaryDTO[]; progress?: Map<string, number> }) {
+  return (
+    <Shelf title={title} href={href} subtitle={subtitle}>
+      {videos.map((v) => (
+        <ShelfItem key={v.id}>
+          <VideoCard video={v} progress={progress?.get(v.id)} />
+        </ShelfItem>
+      ))}
+    </Shelf>
+  )
+}
+
+interface HomeData {
+  popular: VideoSummaryDTO[]
+  fresh: VideoSummaryDTO[]
+  categories: ShelfData[]
+}
+
 export default function Home() {
   const lib = useLibrary()
   const [params, setParams] = useSearchParams()
-  const category = params.get('category') ?? ''
-  const [featured, setFeatured] = useState<VideoDetailDTO[] | null>(null)
-  const [shelves, setShelves] = useState<ShelfData[] | null>(null)
-  const [heard, setHeard] = useState<MomentDTO[]>([])
+  const raw = params.get('category')
+  const category = isCategory(raw) ? raw : undefined
+  const [loaded, setLoaded] = useState<(HomeData & { category?: string }) | null>(null)
+  const data = loaded && loaded.category === category ? loaded : null
+  const [forYou, setForYou] = useState<VideoSummaryDTO[]>([])
   const [subsFeed, setSubsFeed] = useState<VideoSummaryDTO[]>([])
 
   const history = lib.state.history.slice(0, 10)
@@ -44,20 +66,23 @@ export default function Home() {
   const subsKey = lib.state.subscriptions.join(',')
 
   useEffect(() => {
-    void getFeatured().then(setFeatured)
-  }, [])
+    const controller = new AbortController()
+    void Promise.all([
+      fetchPopular(category, controller.signal),
+      fetchFeed({ category, limit: 12 }, controller.signal),
+      category ? Promise.resolve([]) : listCategoryShelves(),
+    ])
+      .then(([popular, fresh, categories]) => setLoaded({ category, popular, fresh: fresh.items, categories }))
+      .catch(() => !controller.signal.aborted && setLoaded({ category, popular: [], fresh: [], categories: [] }))
+    return () => controller.abort()
+  }, [category])
 
   useEffect(() => {
-    let cancelled = false
-    void Promise.all([listShelves(category || undefined), listHeardThisWeek(category || undefined)]).then(([s, h]) => {
-      if (cancelled) return
-      setShelves(s)
-      setHeard(h)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [category])
+    if (!lib.signedIn) return
+    const controller = new AbortController()
+    fetchForYou(controller.signal).then(setForYou, () => {})
+    return () => controller.abort()
+  }, [lib.signedIn])
 
   useEffect(() => {
     let cancelled = false
@@ -67,19 +92,18 @@ export default function Home() {
     }
   }, [subsKey])
 
-  const top10 = shelves?.find((s) => s.kind === 'top10')
-  const rest = shelves?.filter((s) => s.kind !== 'top10') ?? []
+  const empty = data && data.popular.length === 0 && data.fresh.length === 0
 
   return (
     <div className="space-y-12">
-      <Stage videos={featured} />
+      {!empty && <Stage videos={data ? data.popular.slice(0, 3) : null} />}
 
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:-mx-5 sm:px-5" role="tablist" aria-label="Filter by topic">
-        {['', ...CATEGORIES].map((c) => {
+        {[undefined, ...CATEGORIES].map((c) => {
           const active = c === category
           return (
             <button
-              key={c || 'all'}
+              key={c ?? 'all'}
               type="button"
               role="tab"
               aria-selected={active}
@@ -87,61 +111,45 @@ export default function Home() {
               className={cn('relative shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition-colors', active ? 'text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground')}
             >
               {active && <motion.span layoutId="home-pill" className="absolute inset-0 rounded-full bg-primary" transition={{ type: 'spring', stiffness: 400, damping: 32 }} />}
-              <span className="relative">{c || 'All'}</span>
+              <span className="relative">{c ?? 'All'}</span>
             </button>
           )
         })}
       </div>
 
-      {lib.signedIn && continueVideos && continueVideos.length > 0 && !category && (
-        <Shelf title="Continue watching" href="/history">
-          {continueVideos.map((v) => (
-            <ShelfItem key={v.id}>
-              <VideoCard video={v} progress={progressOf.get(v.id)} />
-            </ShelfItem>
-          ))}
-        </Shelf>
+      {empty && (
+        <EmptyState icon={UploadIcon} title={category ? `No ${category} videos yet` : 'No videos yet'}>
+          <p>Be the first to upload one.</p>
+          <Button asChild className="mt-4 rounded-full">
+            <Link to="/upload">Upload a video</Link>
+          </Button>
+        </EmptyState>
       )}
 
-      {top10 && (
-        <Shelf title={top10.title} subtitle="Most watched across ReelStack">
-          {top10.items.map((v, i) => (
-            <Ranked key={v.id} rank={i + 1} video={v} />
-          ))}
-        </Shelf>
+      {lib.signedIn && !category && continueVideos && continueVideos.length > 0 && (
+        <CardShelf title="Continue watching" href="/history" videos={continueVideos} progress={progressOf} />
       )}
 
-      {heard.length > 0 && (
-        <Shelf title="Heard this week" subtitle="Lines worth hearing. Tap one to jump straight to it.">
-          {heard.map((m, i) => (
-            <MomentQuote key={m.video.id} moment={m} index={i} className="w-[80vw] shrink-0 snap-start sm:w-[360px]" />
-          ))}
-        </Shelf>
-      )}
-
-      {lib.signedIn && subsFeed.length > 0 && !category && (
-        <Shelf title="From your subscriptions" href="/subscriptions">
-          {subsFeed.map((v) => (
-            <ShelfItem key={v.id}>
-              <VideoCard video={v} />
-            </ShelfItem>
-          ))}
-        </Shelf>
-      )}
-
-      {shelves === null ? (
+      {data === null ? (
         <Shelf title="Loading…" loading />
       ) : (
-        rest.map((s) => (
-          <Shelf key={s.id} title={s.title}>
-            {s.items.map((v) => (
-              <ShelfItem key={v.id}>
-                <VideoCard video={v} />
-              </ShelfItem>
-            ))}
-          </Shelf>
-        ))
+        <>
+          {data.popular.length > 0 && (
+            <Shelf title="Top 10" subtitle={category ? `Most watched in ${category}` : 'Most watched across ReelStack'}>
+              {data.popular.map((v, i) => (
+                <Ranked key={v.id} rank={i + 1} video={v} />
+              ))}
+            </Shelf>
+          )}
+          {data.fresh.length > 0 && <CardShelf title="Fresh" href={`/explore${category ? `?category=${encodeURIComponent(category)}` : ''}`} videos={data.fresh} />}
+        </>
       )}
+
+      {lib.signedIn && !category && forYou.length > 0 && <CardShelf title="For you" subtitle="New in the topics you picked" videos={forYou} />}
+
+      {lib.signedIn && !category && subsFeed.length > 0 && <CardShelf title="From your subscriptions" href="/subscriptions" videos={subsFeed} />}
+
+      {data?.categories.map((s) => <CardShelf key={s.id} title={s.title} href={`/explore?category=${encodeURIComponent(s.id)}`} videos={s.items} />)}
     </div>
   )
 }

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { INTERESTS } from './auth.js';
+
 /**
  * The video API contract. The client builds against these now (with
  * placeholder data); the Phase 2+ endpoints return exactly these shapes.
@@ -9,6 +11,11 @@ export type VideoStatus = (typeof VIDEO_STATUSES)[number];
 
 export const VISIBILITIES = ['public', 'unlisted', 'private'] as const;
 export type Visibility = (typeof VISIBILITIES)[number];
+
+/** A video's topic: the same list people pick their interests from at signup. */
+export const CATEGORIES = INTERESTS;
+export type Category = (typeof CATEGORIES)[number];
+export const categorySchema = z.enum(CATEGORIES, { error: 'Pick a category' });
 
 export interface ChannelDTO {
     id: string;
@@ -29,7 +36,8 @@ export interface VideoSummaryDTO {
     durationSec: number;
     views: number;
     createdAt: string;
-    category: string;
+    /** Null for videos uploaded before categories existed. */
+    category: Category | null;
     status: VideoStatus;
     visibility: Visibility;
     /** Null until the worker has made one; the client draws a poster instead. */
@@ -95,6 +103,8 @@ export const createUploadSchema = z.object({
     contentType: z.string().regex(/^video\/[\w.+-]+$/, 'That isn’t a video file'),
     title: titleSchema,
     description: descriptionSchema.default(''),
+    /** Optional here: uploads start before the details form is filled in. */
+    category: categorySchema.nullable().default(null),
     visibility: visibilitySchema.default('public'),
 });
 export type CreateUploadInput = z.input<typeof createUploadSchema>;
@@ -112,7 +122,7 @@ export const completeUploadSchema = z.object({
 export type CompleteUploadInput = z.infer<typeof completeUploadSchema>;
 
 export const updateVideoSchema = z
-    .object({ title: titleSchema, description: descriptionSchema, visibility: visibilitySchema })
+    .object({ title: titleSchema, description: descriptionSchema, category: categorySchema, visibility: visibilitySchema })
     .partial()
     .refine((v) => Object.keys(v).length > 0, 'Nothing to update');
 export type UpdateVideoInput = z.infer<typeof updateVideoSchema>;
@@ -122,6 +132,7 @@ export interface OwnVideoDTO {
     id: string;
     title: string;
     description: string;
+    category: Category | null;
     visibility: Visibility;
     status: VideoStatus;
     /** Why processing failed, in plain words. */
@@ -157,10 +168,12 @@ export interface WatchVideoDTO {
     durationSec: number;
     width: number;
     height: number;
+    category: Category | null;
     views: number;
+    likes: number;
     createdAt: string;
     thumbnailUrl: string | null;
-    owner: { id: string; name: string; username: string | null } | null;
+    channel: ChannelDTO;
     isOwner: boolean;
     /** Set when a moderator took it down (only the owner and staff get this far). */
     removedReason: string | null;
@@ -194,3 +207,55 @@ export type AdminVideoListQuery = z.input<typeof adminVideoListQuerySchema>;
 export const removeVideoSchema = z.object({
     reason: z.string().trim().min(3, 'Give a short reason (3+ characters)').max(200),
 });
+
+// ── Catalogue (Phase 4) ──────────────────────────────────────────────────
+
+/** A page of a list that's read newest first; pass `nextCursor` back for the next one. */
+export interface CursorPage<T> {
+    items: T[];
+    /** Null on the last page. */
+    nextCursor: string | null;
+}
+
+/** GET /api/channels/:id */
+export interface ChannelPageDTO {
+    channel: ChannelDTO;
+    videoCount: number;
+    subscriberCount: number;
+    joinedAt: string;
+    isOwner: boolean;
+}
+
+export const FEED_PAGE_MAX = 48;
+
+const cursorSchema = z.string().max(200).optional();
+
+export const feedQuerySchema = z.object({
+    category: categorySchema.optional(),
+    cursor: cursorSchema,
+    limit: z.coerce.number().int().min(1).max(FEED_PAGE_MAX).default(24),
+});
+export type FeedQuery = z.input<typeof feedQuerySchema>;
+
+export const cursorQuerySchema = z.object({
+    cursor: cursorSchema,
+    limit: z.coerce.number().int().min(1).max(FEED_PAGE_MAX).default(24),
+});
+
+export const SEARCH_PAGE_SIZE = 20;
+export const SEARCH_MAX_PAGES = 5;
+
+export const searchQuerySchema = z.object({
+    q: z.string().trim().min(2, 'Type at least 2 characters').max(100),
+    page: z.coerce.number().int().min(1).max(SEARCH_MAX_PAGES).default(1),
+});
+
+/** GET /api/search */
+export interface SearchResultsDTO {
+    items: VideoSummaryDTO[];
+    page: number;
+    hasMore: boolean;
+}
+
+/** POST /api/videos/:id/view: the playback token proves the player was opened. */
+export const recordViewSchema = z.object({ token: z.string().min(1).max(2000) });

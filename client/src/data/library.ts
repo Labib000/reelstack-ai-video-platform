@@ -1,5 +1,3 @@
-import { CONTINUE_WATCHING } from './catalog'
-
 /**
  * Per-user library: watch history, Watch later, likes and subscriptions.
  * Kept in localStorage until Phase 4 moves it to the API; components only
@@ -33,19 +31,16 @@ export const EMPTY_LIBRARY: LibraryState = Object.freeze({
   subscriptions: [],
 }) as LibraryState
 
-/** Sample state so a new account's pages aren't empty in the demo. */
-export function demoLibrary(now = Date.now()): LibraryState {
-  const hour = 3_600_000
+/** Ids saved before Phase 4 point at the old sample catalogue; drop them. */
+const isRealId = (id: string) => /^[0-9a-f]{24}$/.test(id)
+
+function sanitize(s: LibraryState): LibraryState {
   return {
-    history: Object.entries(CONTINUE_WATCHING).map(([id, progress], i) => ({
-      id,
-      progress,
-      watchedAt: new Date(now - [2, 20, 30, 80][i]! * hour).toISOString(),
-    })),
-    historyPaused: false,
-    watchLater: ['consensus', 'light-shadow'],
-    liked: ['black-holes', 'calm-interfaces'],
-    subscriptions: ['c-lab', 'c-frame'],
+    ...s,
+    history: s.history.filter((h) => isRealId(h.id)),
+    watchLater: s.watchLater.filter(isRealId),
+    liked: s.liked.filter(isRealId),
+    subscriptions: s.subscriptions.filter(isRealId),
   }
 }
 
@@ -65,7 +60,7 @@ export function createLibraryStore(storage: Storage | null, seed: () => LibraryS
     let state: LibraryState | null = null
     try {
       const raw = storage?.getItem(key(uid))
-      if (raw) state = { ...EMPTY_LIBRARY, ...(JSON.parse(raw) as Partial<LibraryState>) }
+      if (raw) state = sanitize({ ...EMPTY_LIBRARY, ...(JSON.parse(raw) as Partial<LibraryState>) })
     } catch {
       // Unreadable or blocked storage: start fresh.
     }
@@ -127,7 +122,7 @@ export function createLibraryStore(storage: Storage | null, seed: () => LibraryS
   }
 }
 
-export const library = createLibraryStore(typeof window === 'undefined' ? null : window.localStorage, () => demoLibrary())
+export const library = createLibraryStore(typeof window === 'undefined' ? null : window.localStorage)
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => {

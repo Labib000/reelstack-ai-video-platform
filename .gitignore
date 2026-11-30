@@ -12,6 +12,7 @@ logs/
 
 # Local planning notes (not published)
 PLAN.md
+PROJECT_CONTEXT.md
 
 # Local git hooks (not published)
 .githooks/

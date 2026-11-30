@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "user:role": "tsx --env-file-if-exists=../.env src/cli/setRole.ts",
-    "seed:demo": "tsx --env-file-if-exists=../.env src/cli/seedDemo.ts"
+    "seed:demo": "tsx --env-file-if-exists=../.env src/cli/seedDemo.ts",
+    "seed:videos": "tsx --env-file-if-exists=../.env src/cli/seedVideos.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1176.0",

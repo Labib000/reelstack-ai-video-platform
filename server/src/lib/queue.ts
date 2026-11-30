@@ -68,6 +68,11 @@ export class BullJobs implements Jobs {
         await this.queue.upsertJobScheduler('cleanup-hourly', { every: 3_600_000 }, { name: 'cleanup', data: {} });
     }
 
+    /** Batched view counts: Redis → MongoDB every 30 s (see lib/views.ts). */
+    async scheduleViewFlush() {
+        await this.queue.upsertJobScheduler('flush-views', { every: 30_000 }, { name: 'flush-views', data: {}, opts: { removeOnComplete: true, removeOnFail: 50 } });
+    }
+
     async close() {
         await Promise.all([this.queue.close(), this.transcodes.close()]);
     }

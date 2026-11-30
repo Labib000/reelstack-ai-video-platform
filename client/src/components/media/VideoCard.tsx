@@ -41,7 +41,7 @@ export default function VideoCard({
           whileHover={{ rotateY: 0, scale: 1.03, y: -3 }}
           transition={{ type: 'spring', stiffness: 260, damping: 24 }}
         >
-          <Poster seed={video.id} title={video.title} label={video.category} thumbnailUrl={video.thumbnailUrl} className="size-full" />
+          <Poster seed={video.id} title={video.title} label={video.category ?? undefined} thumbnailUrl={video.thumbnailUrl} className="size-full" />
           <span className="absolute right-2 bottom-2 rounded-md bg-black/75 px-1.5 py-0.5 text-xs font-medium text-white tabular-nums transition-opacity group-hover:opacity-0">
             {formatDuration(video.durationSec)}
           </span>

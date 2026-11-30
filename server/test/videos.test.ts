@@ -16,6 +16,7 @@ const upload = (overrides: object = {}) => ({
     sizeBytes: 25 * MB,
     contentType: 'video/mp4',
     title: 'My talk',
+    category: 'Programming',
     ...overrides,
 });
 
@@ -49,6 +50,9 @@ describe('POST /api/videos', () => {
         const { accessToken } = await registerUser(app);
         const notVideo = await request(app).post('/api/videos').set(auth(accessToken)).send(upload({ contentType: 'image/png' }));
         expect(notVideo.status).toBe(422);
+        const badCategory = await request(app).post('/api/videos').set(auth(accessToken)).send(upload({ category: 'Gaming' }));
+        expect(badCategory.status).toBe(422);
+        expect(badCategory.body.errors.category).toBeDefined();
         const tooBig = await request(app).post('/api/videos').set(auth(accessToken)).send(upload({ sizeBytes: UPLOAD_LIMITS.maxBytes + 1 }));
         expect(tooBig.status).toBe(422);
     });

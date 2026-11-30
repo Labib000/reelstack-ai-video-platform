@@ -26,7 +26,7 @@ export default function VideoListItem({
   return (
     <motion.li layout exit={{ opacity: 0, x: -20 }} className="group relative flex list-none gap-3 rounded-2xl p-2 transition-colors hover:bg-accent/60 sm:gap-4">
       <Link to={`/watch/${video.id}${t ? `?t=${t}` : ''}`} className="relative aspect-video w-40 shrink-0 overflow-hidden rounded-xl sm:w-60">
-        <Poster seed={video.id} title={video.title} label={video.category} thumbnailUrl={video.thumbnailUrl} className="size-full" />
+        <Poster seed={video.id} title={video.title} label={video.category ?? undefined} thumbnailUrl={video.thumbnailUrl} className="size-full" />
         <span className="absolute right-1.5 bottom-1.5 rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-medium text-white tabular-nums">{formatDuration(video.durationSec)}</span>
         {progress !== undefined && (
           <span className="absolute inset-x-0 bottom-0 h-1 bg-white/25">

@@ -1,4 +1,4 @@
-import type { OwnVideoDTO, Visibility } from '@reelstack/shared'
+import type { Category, OwnVideoDTO, Visibility } from '@reelstack/shared'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
@@ -11,9 +11,10 @@ import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 
+import CategoryPicker from './CategoryPicker'
 import VisibilityPicker from './VisibilityPicker'
 
-/** Edit title, description and visibility. Mount with a `key` per video so fields reset. */
+/** Edit title, description, category and visibility. Mount with a `key` per video so fields reset. */
 export default function EditVideoDialog({
   video,
   open,
@@ -28,6 +29,7 @@ export default function EditVideoDialog({
   const [title, setTitle] = useState(video.title)
   const [description, setDescription] = useState(video.description)
   const [visibility, setVisibility] = useState<Visibility>(video.visibility)
+  const [category, setCategory] = useState<Category | null>(video.category)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -35,7 +37,7 @@ export default function EditVideoDialog({
     setBusy(true)
     setError(null)
     try {
-      onSaved(await updateVideo(video.id, { title, description, visibility }))
+      onSaved(await updateVideo(video.id, { title, description, visibility, ...(category && { category }) }))
       toast.success('Video details saved')
       onOpenChange(false)
     } catch (e) {
@@ -48,7 +50,7 @@ export default function EditVideoDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Edit details</DialogTitle>
           <DialogDescription>Changes show up straight away.</DialogDescription>
@@ -69,6 +71,7 @@ export default function EditVideoDialog({
             <Label htmlFor="edit-description">Description</Label>
             <Textarea id="edit-description" value={description} onChange={(e) => setDescription(e.target.value)} rows={4} maxLength={5000} />
           </div>
+          <CategoryPicker value={category} onChange={setCategory} />
           <VisibilityPicker value={visibility} onChange={setVisibility} />
           {error && (
             <p role="alert" className="text-sm text-destructive-foreground">

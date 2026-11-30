@@ -1,12 +1,12 @@
-import type { VideoDetailDTO } from '@reelstack/shared'
-import { PlayIcon, SparklesIcon } from 'lucide-react'
+import type { VideoSummaryDTO } from '@reelstack/shared'
+import { PlayIcon } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { formatDuration } from '@/lib/format'
+import { formatDuration, formatViews } from '@/lib/format'
 
 import Poster from './Poster'
 import { posterBackground } from './poster-palette'
@@ -14,7 +14,7 @@ import { posterBackground } from './poster-palette'
 const ROTATE_MS = 8000
 
 /** The home page's featured stage: a big poster that cycles, glowing in its own colours. */
-export default function Stage({ videos }: { videos: VideoDetailDTO[] | null }) {
+export default function Stage({ videos }: { videos: VideoSummaryDTO[] | null }) {
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
 
@@ -25,6 +25,7 @@ export default function Stage({ videos }: { videos: VideoDetailDTO[] | null }) {
   }, [videos, paused, index])
 
   if (!videos) return <Skeleton className="h-[min(60vh,520px)] min-h-[440px] rounded-3xl" />
+  if (videos.length === 0) return null
 
   const video = videos[index]!
   return (
@@ -60,7 +61,7 @@ export default function Stage({ videos }: { videos: VideoDetailDTO[] | null }) {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.7, ease: 'easeOut' }}
           >
-            <Poster seed={video.id} title={video.title} showTitle={false} className="size-full" />
+            <Poster seed={video.id} title={video.title} showTitle={false} thumbnailUrl={video.thumbnailUrl} className="size-full" />
           </motion.div>
         </AnimatePresence>
         <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/45 to-transparent" />
@@ -75,22 +76,17 @@ export default function Stage({ videos }: { videos: VideoDetailDTO[] | null }) {
             transition={{ duration: 0.35, ease: 'easeOut' }}
           >
             <span className="w-fit rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-medium tracking-wide uppercase backdrop-blur">
-              Featured · {video.category}
+              Featured{video.category && ` · ${video.category}`}
             </span>
             <h1 className="max-w-3xl font-display text-3xl leading-[1.02] font-bold tracking-tight text-balance sm:text-5xl xl:text-6xl">{video.title}</h1>
             <p className="text-sm text-white/75">
-              {video.channel.name} · {formatDuration(video.durationSec)} · {video.chapters.length} chapters
+              {video.channel.name} · {formatDuration(video.durationSec)} · {formatViews(video.views)}
             </p>
             {video.summary && <p className="line-clamp-2 max-w-2xl text-sm text-white/85 sm:text-base">{video.summary}</p>}
             <div className="flex flex-wrap gap-3 pt-1">
               <Button asChild size="lg" className="rounded-full">
                 <Link to={`/watch/${video.id}`}>
                   <PlayIcon className="fill-current" /> Watch now
-                </Link>
-              </Button>
-              <Button asChild size="lg" variant="outline" className="rounded-full border-white/25 bg-white/10 text-white backdrop-blur hover:bg-white/20 hover:text-white">
-                <Link to={`/watch/${video.id}?panel=ask`}>
-                  <SparklesIcon /> Ask this video
                 </Link>
               </Button>
             </div>

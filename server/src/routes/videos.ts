@@ -75,6 +75,7 @@ export function createVideosRouter(config: Config, logger: Logger, storage: Stor
             owner,
             title: input.title,
             description: input.description,
+            category: input.category,
             visibility: input.visibility,
             sourceKey,
             partSize,

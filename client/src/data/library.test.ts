@@ -47,10 +47,20 @@ describe('library store', () => {
 
   it('keeps users apart and persists across store instances', () => {
     const storage = memoryStorage()
-    createLibraryStore(storage).toggle('u1', 'watchLater', 'a')
+    const real = '6b05987e27f379bcf4ea0af4'
+    createLibraryStore(storage).toggle('u1', 'watchLater', real)
     const fresh = createLibraryStore(storage)
-    expect(fresh.get('u1').watchLater).toEqual(['a'])
+    expect(fresh.get('u1').watchLater).toEqual([real])
     expect(fresh.get('u2').watchLater).toEqual([])
+  })
+
+  it('drops ids from the old sample catalogue when loading', () => {
+    const storage = memoryStorage()
+    const real = '6b05987e27f379bcf4ea0af4'
+    storage.setItem('reelstack:library:u1', JSON.stringify({ watchLater: ['jwt-rotation', real], history: [{ id: 'black-holes', progress: 0.5, watchedAt: '2026-01-01' }] }))
+    const state = createLibraryStore(storage).get('u1')
+    expect(state.watchLater).toEqual([real])
+    expect(state.history).toEqual([])
   })
 
   it('notifies subscribers on change', () => {

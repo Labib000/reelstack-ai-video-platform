@@ -107,7 +107,7 @@ export default function NavSections({
         'Topics',
         CATEGORIES.map((c) =>
           item({
-            to: `/explore?category=${c}`,
+            to: `/explore?category=${encodeURIComponent(c)}`,
             label: c,
             icon: <span className="size-[18px] shrink-0 rounded-md" style={{ background: posterBackground(c) }} />,
           }),

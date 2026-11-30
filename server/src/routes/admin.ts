@@ -222,6 +222,8 @@ export function createAdminRouter(config: Config, logger: Logger, storage: Stora
         );
         // Kick every device off right away (refresh tokens + access tokens).
         await sessions.revokeAllForUser(user._id.toString(), 'banned');
+        // Their channel and videos disappear from public lists at once.
+        await Video.updateMany({ owner: user._id }, { $set: { ownerSuspended: true } });
         await audit(req.user!.id, 'user.banned', user._id.toString(), { reason: input.reason });
 
         const updated = await User.findById(user._id).lean();
@@ -236,6 +238,7 @@ export function createAdminRouter(config: Config, logger: Logger, storage: Stora
             return;
         }
         await User.updateOne({ _id: user._id }, { $set: { bannedAt: null, banReason: null, bannedBy: null } });
+        await Video.updateMany({ owner: user._id }, { $set: { ownerSuspended: false } });
         await audit(req.user!.id, 'user.unbanned', user._id.toString());
         const updated = await User.findById(user._id).lean();
         res.json({ user: (await adminDTOs([updated!]))[0] });

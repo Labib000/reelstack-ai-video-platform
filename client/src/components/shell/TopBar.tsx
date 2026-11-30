@@ -12,7 +12,7 @@ import MobileSidebar from './MobileSidebar'
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 
 /**
- * lg+: search/ask in the middle, Upload and (guests) Log in on the right;
+ * lg+: search in the middle, Upload and (guests) Log in on the right;
  * navigation and the account live in the glass sidebar. Below lg: menu
  * button, logo, search icon and avatar.
  */
@@ -37,12 +37,12 @@ export default function TopBar() {
           className="ml-auto hidden h-10 w-full max-w-md items-center gap-2 rounded-full border border-glass-border bg-foreground/[0.04] px-4 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:flex lg:mx-auto"
         >
           <SearchIcon className="size-4" />
-          <span className="truncate">Search or ask…</span>
+          <span className="truncate">Search videos…</span>
           <kbd className="ml-auto rounded-md border border-glass-border px-1.5 py-0.5 text-[11px] font-medium">{isMac ? '⌘' : 'Ctrl'} K</kbd>
         </button>
 
         <div className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
-          <Button variant="ghost" size="icon" aria-label="Search or ask" onClick={palette.open} className="md:hidden">
+          <Button variant="ghost" size="icon" aria-label="Search" onClick={palette.open} className="md:hidden">
             <SearchIcon />
           </Button>
           <Button asChild size="sm" className="hidden rounded-full sm:inline-flex">

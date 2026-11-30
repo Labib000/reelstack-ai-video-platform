@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 
-import { isUploadId } from '@/lib/videoId'
 
 import { isActive, stageLabel, videoStage } from './stage'
 
@@ -19,12 +18,5 @@ describe('videoStage', () => {
     expect([base, checked, { ...checked, transcodeProgress: 40 }].every(isActive)).toBe(true)
     expect(isActive({ ...checked, status: 'ready' })).toBe(false)
     expect(isActive({ ...checked, status: 'failed' })).toBe(false)
-  })
-})
-
-describe('isUploadId', () => {
-  it('tells real uploads from catalogue ids', () => {
-    expect(isUploadId('6b05987e27f379bcf4ea0af4')).toBe(true)
-    expect(isUploadId('jwt-rotation')).toBe(false)
   })
 })

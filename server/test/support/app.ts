@@ -9,6 +9,7 @@ import { type Config, loadConfig } from '../../src/config.js';
 import { createLogger } from '../../src/lib/logger.js';
 import { MemoryJobs } from '../../src/lib/queue.js';
 import { MemoryStorage } from '../../src/lib/storage.js';
+import { MemoryViewCounter } from '../../src/lib/views.js';
 
 export function testConfig(overrides: Record<string, string> = {}): Config {
     return loadConfig({
@@ -28,7 +29,8 @@ export function useTestApp(overrides: Record<string, string> = {}) {
     const config = testConfig(overrides);
     const storage = new MemoryStorage();
     const jobs = new MemoryJobs();
-    const app = createApp(config, createLogger(config), { storage, jobs });
+    const views = new MemoryViewCounter();
+    const app = createApp(config, createLogger(config), { storage, jobs, views });
 
     beforeAll(async () => {
         await mongoose.connect(config.MONGO_URI, {
@@ -46,6 +48,8 @@ export function useTestApp(overrides: Record<string, string> = {}) {
         storage.texts.clear();
         jobs.probes.length = 0;
         jobs.transcodes.length = 0;
+        views.seen.clear();
+        views.pending.clear();
     });
 
     afterAll(async () => {
@@ -53,7 +57,7 @@ export function useTestApp(overrides: Record<string, string> = {}) {
         await mongoose.disconnect();
     });
 
-    return { app, config, storage, jobs };
+    return { app, config, storage, jobs, views };
 }
 
 /** The `rs_refresh=...` pair from a response's Set-Cookie, for the next request. */

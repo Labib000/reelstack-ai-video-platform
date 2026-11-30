@@ -47,6 +47,8 @@ const userSchema = new Schema(
         banReason: { type: String, default: null, maxlength: 200 },
         bannedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
         lastLoginAt: { type: Date, default: null },
+        /** Denormalised count of Subscription rows for this channel. */
+        subscriberCount: { type: Number, default: 0 },
     },
     { timestamps: true, versionKey: false },
 );

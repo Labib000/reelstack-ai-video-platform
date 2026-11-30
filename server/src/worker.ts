@@ -11,7 +11,9 @@ import { loadConfig } from './config.js';
 import { connectMongo, disconnectMongo } from './db.js';
 import { createLogger } from './lib/logger.js';
 import { BullJobs, MEDIA_QUEUE, TRANSCODE_QUEUE, redisConnection } from './lib/queue.js';
+import { connectRedis, disconnectRedis } from './lib/redis.js';
 import { S3Storage } from './lib/storage.js';
+import { RedisViewCounter } from './lib/views.js';
 import { cleanupStaleUploads, markProbeGaveUp, probeVideo, requeueLostProbes, requeueLostTranscodes } from './media/probe.js';
 import { markTranscodeGaveUp, transcodeVideo } from './media/transcode.js';
 
@@ -24,7 +26,9 @@ if (!config.REDIS_URL) {
 }
 
 await connectMongo(config.MONGO_URI, logger);
+connectRedis(config.REDIS_URL, logger);
 const storage = new S3Storage(config);
+const views = new RedisViewCounter();
 const connection = redisConnection(config.REDIS_URL);
 const jobs = new BullJobs(config.REDIS_URL);
 
@@ -37,6 +41,7 @@ const worker = new Worker(
             if (verdict?.ok) await jobs.enqueueTranscode(videoId);
             return verdict;
         }
+        if (job.name === 'flush-views') return views.flush();
         if (job.name === 'cleanup') {
             await requeueLostProbes(jobs);
             await requeueLostTranscodes(jobs);
@@ -83,13 +88,14 @@ transcoder.on('failed', (job, err) => {
 
 // Hourly sweep for abandoned uploads (upsert: one schedule however often we restart).
 await jobs.scheduleCleanup();
+await jobs.scheduleViewFlush();
 logger.info('Worker ready');
 
 async function shutdown(signal: string) {
     logger.info(`${signal} received, finishing current jobs`);
     stopping.abort(new Error('Worker is shutting down'));
     await Promise.all([worker.close(), transcoder.close()]);
-    await Promise.allSettled([jobs.close(), disconnectMongo()]);
+    await Promise.allSettled([jobs.close(), disconnectMongo(), disconnectRedis()]);
     process.exit(0);
 }
 process.on('SIGINT', () => void shutdown('SIGINT'));

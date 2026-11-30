@@ -1,19 +1,10 @@
 import { INTERESTS, type Interest } from '@reelstack/shared'
-import { BriefcaseIcon, CameraIcon, CheckIcon, ClapperboardIcon, Code2Icon, FlaskConicalIcon, type LucideIcon, MusicIcon, PaletteIcon, UtensilsCrossedIcon } from 'lucide-react'
+import { CheckIcon } from 'lucide-react'
 import { motion } from 'motion/react'
 
 import { cn } from '@/lib/utils'
 
-const ICONS: Record<Interest, LucideIcon> = {
-  Programming: Code2Icon,
-  Science: FlaskConicalIcon,
-  Design: PaletteIcon,
-  'Film & editing': ClapperboardIcon,
-  Food: UtensilsCrossedIcon,
-  Business: BriefcaseIcon,
-  Photography: CameraIcon,
-  Music: MusicIcon,
-}
+import { INTEREST_ICONS } from './interest-icons'
 
 export const MAX_INTERESTS = 5
 
@@ -32,7 +23,7 @@ export default function InterestPicker({
     <div className="space-y-2">
       <div role="group" aria-label="Topics" aria-invalid={invalid} className="grid grid-cols-2 gap-2">
         {INTERESTS.map((interest) => {
-          const Icon = ICONS[interest]
+          const Icon = INTEREST_ICONS[interest]
           const on = value.includes(interest)
           return (
             <motion.button

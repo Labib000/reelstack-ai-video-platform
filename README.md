@@ -58,15 +58,22 @@ A long-form video platform built with the MERN stack and TypeScript. It has adap
   - **Profile:** name, a unique `@username` with a live availability check, date of birth (13 or older).
   - **Interests:** pick topics and accept the terms.
   - Every rule is validated by the same zod schema on the client and the API.
+- **Real catalogue (Phase 4a):**
+  - Home: a featured stage of the most-watched videos, Top 10, Fresh, **For you** (matched to the topics picked at signup) and one shelf per category
+  - Explore by category with **cursor pagination** (`createdAt, _id`, so equal timestamps are never skipped or repeated) and "Load more"
+  - search on a MongoDB **text index** (title matches rank above description matches), also in the ⌘K palette
+  - channel pages with video and subscriber counts; owners also see their unlisted videos there
+  - "Up next" on the watch page: same category first, then newest
+  - one listing rule everywhere: only ready, public videos that aren't taken down and whose owner isn't suspended ever appear in a list; unlisted videos open only by link
+  - every video has a **category** (the same 8 topics as signup interests), picked while it uploads or later
+- **View counts:** a view counts once per viewer per 30 minutes (Redis `SET NX EX`) and only with a valid playback token for that video; counts wait in a Redis hash and the worker adds them to MongoDB in one batch every 30 s (falls back to a direct `$inc` if Redis is down)
 - **Client UI:**
   - a cinematic home page with a featured "stage" and shelves
   - Explore, Subscriptions, History, Watch later, Liked and Library pages, plus channel pages
-  - a ⌘K search / ask palette
+  - a ⌘K search palette
   - a floating glass sidebar on desktop and a drawer on mobile
   - light and dark themes, responsive from 390px up
-- **Watch page:**
-  - a player with a console holding **Ask this video**, **Chapters** and **Transcript** tabs
-  - clickable timestamp chips
+- **Watch page:** the HLS player, channel link with Subscribe, Save, share-at-this-moment, views, category and Up next
 - **Admin console** (`/admin`) for moderators and admins:
   - **Dashboard:** live user totals, a 30-day signup chart, role split, top interests, newest members, video count, storage used and pipeline failures
   - **Users:** search by name, email or @handle; filter by role and status; change roles; sign a user out of every device; suspend or unsuspend
@@ -89,7 +96,7 @@ A long-form video platform built with the MERN stack and TypeScript. It has adap
 - **Account suspension that takes effect immediately:** login, token refresh and every authenticated request refuse a suspended account, and all its sessions are revoked.
 - **Health endpoint** reporting MongoDB and Redis status.
 
-> The browse catalogue (home, explore, watch), transcripts and Ask answers still come from a typed placeholder data layer (`client/src/data/`) until Phase 4–5. Uploads, playback of uploads, Your videos and the admin console use the real API.
+> Everything you browse is real data from the API. Still in the browser until Phase 4b: likes, Watch later, history and subscriptions. The admin Reports queue is demo data until comments arrive (Phase 4c). Ask, transcripts and chapters return in Phase 5.
 
 ### In progress / planned
 - **Groq Whisper** transcription, then embeddings, then **RAG with timestamp citations**
@@ -258,6 +265,14 @@ This creates a demo admin, a demo moderator, about 40 users with spread-out sign
 | Admin | `admin@demo.reelstack.test` | `ReelStack-demo-2026` |
 | Moderator | `mod@demo.reelstack.test` | `ReelStack-demo-2026` |
 
+**Fill Home and Explore with real videos** (needs `seed:demo` first, and `npm run dev` running so the worker can process them):
+
+```bash
+npm run seed:videos
+```
+
+This generates 16 short clips across the 8 categories with FFmpeg, stores each one like an upload and queues it, so the worker probes and transcodes them for real (a couple of minutes on a laptop). Re-running replaces the previous seed videos.
+
 **Or make your own account an admin** (after registering in the app):
 
 ```bash
@@ -349,6 +364,7 @@ Run these from the repo root.
 | `npm run infra:up` / `infra:down` | Start / stop the Docker services |
 | `npm run user:role -- <email> <role>` | Change a user's role from the CLI |
 | `npm run seed:demo` | Fill the dev database with demo staff, users and audit history |
+| `npm run seed:videos` | Generate 16 clips with FFmpeg and send them through the real pipeline (`-- --dir <folder>` uses your own files) |
 
 ---
 
@@ -383,6 +399,14 @@ All routes are under `/api`. Errors use one shape, `{ message, errors? }`; valid
 | `GET` | `/videos/mine` | Bearer | Your videos with their status |
 | `GET` / `PATCH` / `DELETE` | `/videos/:id` | Bearer (owner; moderators can `GET`) | One video; edit details; delete it and its files |
 | `GET` | `/videos/:id/watch` | optional Bearer | Player data and a tokenised playlist URL. 404 if not ready or not allowed |
+| `GET` | `/feed?category=&cursor=&limit=` | optional Bearer | Newest listable videos, cursor-paginated |
+| `GET` | `/feed/popular?category=` | optional Bearer | Top 10 by views (last 30 days, topped up from all time) |
+| `GET` | `/feed/for-you?cursor=` | Bearer | Newest in the user's interests, excluding their own |
+| `GET` | `/channels/:id` · `/channels/:id/videos?cursor=` | optional Bearer | Channel header and its videos |
+| `GET` | `/search?q=&page=` | optional Bearer | Text search, 20 per page, 5 pages max. 120 per minute per IP |
+| `GET` | `/videos/:id/related` | optional Bearer | Up next: same category first |
+| `GET` | `/lookup?ids=` | optional Bearer | Cards for up to 100 ids, in order, skipping what the viewer can't watch |
+| `POST` | `/videos/:id/view` | playback token in body | Count a view (once per viewer per 30 min) |
 | `GET` | `/playback/:id/master.m3u8` · `/:height.m3u8` | `?token=` | HLS playlists; media URLs are signed |
 | `GET` | `/admin/videos?q=&status=&page=` | Bearer + `moderation:view` | Every upload, with owner |
 | `POST` | `/admin/videos/:id/remove` · `/restore` | Bearer + `video:moderate` | Take down with a reason / put back (audited) |
@@ -423,7 +447,7 @@ reelstack/
 │       ├── auth/           AuthProvider, guards, register-form schema
 │       ├── api/            axios client with refresh handling; auth, admin, videos calls
 │       ├── lib/upload.ts   chunked upload engine (parts, retries, progress)
-│       ├── data/           placeholder catalogue (replaced by the API later)
+│       ├── data/           shared lookups over the API; the browser-side library store (until 4b)
 │       └── hooks/          library store, appearance, debounce
 └── docker-compose.yml      mongo · mongo-express · redis · rustfs · storage-init
 ```
@@ -450,6 +474,8 @@ npm run test -w client         # client: refresh handling, forms, password scori
   - video moderation: remove, restore and reprocess, with audit entries
   - transcoding with a fake FFmpeg (success, retry, deletion, supersede, shutdown) and, if installed, a real one
   - playback: the access matrix, token scope and expiry, takedowns and suspensions
+  - the catalogue: private, unlisted, removed, unfinished and suspended-owner videos never appear in the feed, popular, for-you, channel, search or related lists; cursor pages have no gaps or repeats on equal timestamps; title matches outrank description matches; ban and unban hide and restore a channel
+  - view counting: the token must match the video, one view per viewer per 30 minutes, and the batched flush
   - the worker's file check (valid, no video stream, too short, too long) and the stale-upload sweep
 - Client tests cover the upload engine with a fake `PUT`: the part plan, URL batching, retry then success, giving up, and cancel.
 
@@ -461,11 +487,13 @@ npm run test -w client         # client: refresh handling, forms, password scori
 |---|---|---|
 | 0 | Monorepo, Docker infra | ✅ Done |
 | 1 | JWT auth, refresh rotation, sessions, roles, rate limits, 3-step signup | ✅ Done |
-| — | Client UI: shell, home, watch, library, auth screens | ✅ Done (placeholder data) |
+| — | Client UI: shell, home, watch, library, auth screens | ✅ Done |
 | — | Admin console: dashboard, users, suspensions, audit log, video moderation, demo seed | ✅ Done (reports on demo data) |
 | 2 | Upload pipeline: S3 multipart direct to RustFS / R2 with presigned URLs, quotas, BullMQ worker with an ffprobe check, Your videos | ✅ Done |
 | 3 | **Transcode and playback:** FFmpeg → 360p/720p/1080p HLS plus a thumbnail, protected playback, hls.js player | ✅ Done |
-| 4 | Real catalogue: home, search, channels, comments, likes, subscriptions on the API | ⏳ Next |
+| 4a | **Real catalogue:** feed, categories, for-you, channels, text search, up next, batched view counts, `seed:videos` | ✅ Done |
+| 4b | Likes, Watch later, history and resume, subscriptions on the API | ⏳ Next |
+| 4c | Comments and reporting (real admin Reports queue) | 🗓 Planned |
 | 5 | **Ask the Video:** Whisper transcripts → embeddings → hybrid retrieval → cited answers; moment search | 🗓 Planned |
 | 6 | **Prometheus + Grafana**, k6 load tests, GitHub Actions CI, deploy (API + worker on Render/Fly, client on Vercel, R2, Atlas, managed Redis) | 🗓 Planned |
 

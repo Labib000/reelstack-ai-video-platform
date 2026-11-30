@@ -1,4 +1,4 @@
-import { type Role, type Visibility, type WatchVideoDTO, can } from '@reelstack/shared';
+import { type Category, type Role, type Visibility, type WatchVideoDTO, can } from '@reelstack/shared';
 import { type Response, Router } from 'express';
 import { type Types, isValidObjectId } from 'mongoose';
 
@@ -7,14 +7,17 @@ import type { Config } from '../config.js';
 import type { Storage } from '../lib/storage.js';
 import { optionalAuth } from '../middleware/requireAuth.js';
 import { User } from '../models/User.js';
-import { Video, type VideoFields } from '../models/Video.js';
+import { UNKNOWN_CHANNEL, Video, type VideoFields, toChannelDTO } from '../models/Video.js';
 
 type Viewer = { id: string; role: Role } | null;
 
-/** Public and unlisted: anyone. Private or removed: the owner and moderators. */
-export function canWatch(video: Pick<VideoFields, 'visibility' | 'removedAt'> & { owner: Types.ObjectId }, viewer: Viewer): boolean {
+/** Public and unlisted: anyone. Private, removed or from a suspended account: the owner and moderators. */
+export function canWatch(
+    video: Pick<VideoFields, 'visibility' | 'removedAt'> & { owner: Types.ObjectId; ownerSuspended?: boolean | null },
+    viewer: Viewer,
+): boolean {
     if (viewer && (video.owner.toString() === viewer.id || can(viewer.role, 'video:moderate'))) return true;
-    return !video.removedAt && video.visibility !== 'private';
+    return !video.removedAt && !video.ownerSuspended && video.visibility !== 'private';
 }
 
 const isUri = (line: string) => line.trim() !== '' && !line.startsWith('#');
@@ -46,7 +49,7 @@ export function createPlaybackRouter(config: Config, storage: Storage): Router {
     router.get('/videos/:id/watch', optionalAuth(config), async (req, res) => {
         const video = await watchable(req.params.id as string, req.user ?? null);
         if (!video) return notFound(res);
-        const owner = await User.findById(video.owner).select('name username').lean();
+        const owner = await User.findById(video.owner).select('name username avatarUrl').lean();
         const id = video._id.toString();
         const token = signPlaybackToken(id, req.user?.id ?? null, playbackTtlSec(video.durationSec!), config);
         const body: { video: WatchVideoDTO } = {
@@ -58,10 +61,12 @@ export function createPlaybackRouter(config: Config, storage: Storage): Router {
                 durationSec: video.durationSec!,
                 width: video.width!,
                 height: video.height!,
+                category: (video.category as Category | null) ?? null,
                 views: video.views ?? 0,
+                likes: video.likes ?? 0,
                 createdAt: video.createdAt.toISOString(),
                 thumbnailUrl: video.thumbnailKey ? await storage.signStable(video.thumbnailKey) : null,
-                owner: owner ? { id: owner._id.toString(), name: owner.name, username: owner.username ?? null } : null,
+                channel: owner ? toChannelDTO(owner) : UNKNOWN_CHANNEL,
                 isOwner: video.owner.toString() === req.user?.id,
                 removedReason: video.removedReason ?? null,
                 playbackUrl: `/api/playback/${id}/master.m3u8?token=${encodeURIComponent(token)}`,
