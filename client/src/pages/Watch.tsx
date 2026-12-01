@@ -1,17 +1,19 @@
 import type { WatchVideoDTO } from '@reelstack/shared'
-import { BellIcon, CheckIcon, ClockIcon, EyeOffIcon, GlobeIcon, HeartIcon, LinkIcon, LockIcon, Share2Icon } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { BellIcon, CheckIcon, ClockIcon, EyeOffIcon, FlagIcon, GlobeIcon, HeartIcon, LinkIcon, LockIcon, MoreHorizontalIcon, Share2Icon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
 import { fetchRelated, recordView } from '@/api/catalog'
 import { watchVideo } from '@/api/videos'
 import { useAuth } from '@/auth/context'
+import ReportDialog from '@/components/ReportDialog'
 import { UserAvatar } from '@/components/admin/parts'
 import Shelf, { ShelfItem } from '@/components/media/Shelf'
 import VideoCard from '@/components/media/VideoCard'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import Comments from '@/components/watch/Comments'
 import HlsPlayer from '@/components/watch/HlsPlayer'
@@ -71,6 +73,7 @@ function Loaded({ id }: { id: string }) {
   const related = useRequest(`related-${id}`, (signal) => fetchRelated(id, signal))
   const time = useRef(0)
   const beacon = useViewBeacon(video)
+  const [reporting, setReporting] = useState(false)
 
   // History: record once playback starts, then every few seconds.
   const lastRecorded = useRef(-Infinity)
@@ -173,6 +176,20 @@ function Loaded({ id }: { id: string }) {
             <Button variant="secondary" className="rounded-full" onClick={() => void share()}>
               <Share2Icon /> Share moment
             </Button>
+            {!video.isOwner && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="secondary" size="icon" className="shrink-0 rounded-full" aria-label="More actions">
+                    <MoreHorizontalIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => (lib.signedIn ? setReporting(true) : lib.promptLogin('Log in to report videos'))}>
+                    <FlagIcon /> Report
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
         </div>
         <div className="rounded-2xl bg-muted/60 p-4 text-sm">
@@ -199,6 +216,7 @@ function Loaded({ id }: { id: string }) {
           {video.description && <p className="mt-2 break-words whitespace-pre-line text-muted-foreground">{video.description}</p>}
         </div>
         <Comments videoId={video.id} initialCount={video.commentCount} />
+        {reporting && <ReportDialog kind="video" targetId={video.id} onClose={() => setReporting(false)} />}
       </div>
 
       {(related.loading || (related.data?.length ?? 0) > 0) && (

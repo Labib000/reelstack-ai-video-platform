@@ -25,7 +25,11 @@ export function describeAudit(e: AuditEntryDTO): string {
     case 'video.reprocessed':
       return `${actor} re-ran the file check on ${target}’s video “${video}”`
     case 'comment.deleted':
-      return `${actor} deleted ${target}’s comment on “${video}”`
+      return `${actor} deleted ${target}’s comment on “${video}”${e.meta.via === 'report' ? ' after a report' : ''}`
+    case 'report.dismissed': {
+      const n = Number(e.meta.reports ?? 1)
+      return `${actor} dismissed ${n === 1 ? 'a report' : `${n} reports`} on ${target}’s ${e.meta.kind === 'comment' ? 'comment on' : 'video'} “${video}”`
+    }
   }
 }
 
@@ -38,4 +42,5 @@ export const AUDIT_LABELS: Record<AuditEntryDTO['action'], string> = {
   'video.restored': 'Video restores',
   'video.reprocessed': 'Video reprocessing',
   'comment.deleted': 'Comment deletions',
+  'report.dismissed': 'Dismissed reports',
 }

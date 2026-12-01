@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { RefreshService } from '../auth/refreshService.js';
 import type { Config } from '../config.js';
 import type { Logger } from '../lib/logger.js';
+import { removeVideo } from '../lib/moderation.js';
 import type { Jobs } from '../lib/queue.js';
 import type { Storage } from '../lib/storage.js';
 import { requireAuth } from '../middleware/requireAuth.js';
@@ -28,7 +29,9 @@ import { AuditLog, audit, toAuditEntryDTO } from '../models/AuditLog.js';
 import { Comment } from '../models/Comment.js';
 import { RefreshToken } from '../models/RefreshToken.js';
 import { User, type UserFields, toAdminUserDTO, toUserDTO } from '../models/User.js';
+import { Report } from '../models/Report.js';
 import { Video, toAdminVideoDTO } from '../models/Video.js';
+import { createAdminReportsRouter } from './adminReports.js';
 
 const setRoleSchema = z.object({ role: roleSchema });
 const DAY_MS = 86_400_000;
@@ -65,6 +68,7 @@ export function createAdminRouter(config: Config, logger: Logger, storage: Stora
     const router = Router();
     const sessions = new RefreshService(config, logger);
     router.use(requireAuth(config));
+    router.use('/reports', createAdminReportsRouter(storage));
 
     /** Loads the :id user or sends 404. */
     async function targetUser(req: Request, res: Response) {
@@ -79,9 +83,11 @@ export function createAdminRouter(config: Config, logger: Logger, storage: Stora
         const since = (days: number) => new Date(now - days * DAY_MS);
         const start30 = new Date(new Date(now - 29 * DAY_MS).toISOString().slice(0, 10));
 
-        const [videoCounts, storage] = await Promise.all([
+        const [videoCounts, storage, openReports] = await Promise.all([
             Video.aggregate<{ _id: string; n: number }>([{ $group: { _id: '$status', n: { $sum: 1 } } }]),
             Video.aggregate<{ bytes: number }>([{ $match: { status: { $ne: 'uploading' } } }, { $group: { _id: null, bytes: { $sum: '$sizeBytes' } } }]),
+            // Reported items waiting for a decision (not individual reports).
+            Report.aggregate<{ n: number }>([{ $match: { status: 'open' } }, { $group: { _id: { k: '$kind', t: '$target' } } }, { $count: 'n' }]),
         ]);
         const vc = (s: string) => videoCounts.find((v) => v._id === s)?.n ?? 0;
 
@@ -127,6 +133,7 @@ export function createAdminRouter(config: Config, logger: Logger, storage: Stora
                 failed: vc('failed'),
                 storageBytes: storage[0]?.bytes ?? 0,
             },
+            reports: { open: openReports[0]?.n ?? 0 },
         };
         res.json(body);
     });
@@ -308,11 +315,7 @@ export function createAdminRouter(config: Config, logger: Logger, storage: Stora
             res.status(409).json({ message: 'This video is already removed.' });
             return;
         }
-        await Video.updateOne(
-            { _id: video._id },
-            { $set: { removedAt: new Date(), removedBy: new Types.ObjectId(req.user!.id), removedReason: input.reason } },
-        );
-        await audit(req.user!.id, 'video.removed', video.owner.toString(), { reason: input.reason }, video._id.toString());
+        await removeVideo(video, req.user!.id, input.reason);
         res.json({ video: await adminVideo(video._id) });
     });
 

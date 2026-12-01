@@ -69,6 +69,8 @@ export const adminStatsSchema = z.object({
         failed: z.number().int(),
         storageBytes: z.number(),
     }),
+    /** Reported items waiting for a decision. */
+    reports: z.object({ open: z.number().int() }),
 });
 export type AdminStats = z.infer<typeof adminStatsSchema>;
 
@@ -81,6 +83,7 @@ export const AUDIT_ACTIONS = [
     'video.restored',
     'video.reprocessed',
     'comment.deleted',
+    'report.dismissed',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

@@ -9,30 +9,28 @@
 import {
     type CommentDTO,
     type CursorPage,
-    type Role,
     can,
     createCommentSchema,
     cursorQuerySchema,
     editCommentSchema,
 } from '@reelstack/shared';
 import { type Request, type Response, Router } from 'express';
-import { Types, isValidObjectId } from 'mongoose';
+import { Types } from 'mongoose';
 
 import type { Config } from '../config.js';
 import { afterCursor, decodeCursor, pageOf } from '../lib/cursor.js';
+import { deleteComment } from '../lib/moderation.js';
+import { type Viewer, visibleComment, watchableVideo } from '../lib/visibility.js';
 import { perUserLimiter } from '../middleware/rateLimits.js';
 import { optionalAuth, requireAuth } from '../middleware/requireAuth.js';
 import { fieldErrors, parseOr422, sendValidationErrors } from '../middleware/validate.js';
-import { audit } from '../models/AuditLog.js';
 import { Comment, type CommentFields } from '../models/Comment.js';
 import { User } from '../models/User.js';
 import { Video, type VideoFields, toChannelDTO } from '../models/Video.js';
-import { canWatch } from './playback.js';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 
-type Viewer = { id: string; role: Role } | null;
 type VideoRef = Pick<VideoFields, '_id' | 'owner'>;
 
 /** What the viewer may do with a comment on this video. */
@@ -80,20 +78,6 @@ export function createCommentsRouter(config: Config): Router {
     const notFound = (res: Response, what = 'Video') => void res.status(404).json({ message: `${what} not found.` });
     const viewerOf = (req: Request): Viewer => req.user ?? null;
 
-    /** A ready video the viewer can watch; anything else looks missing. */
-    async function watchable(id: string, viewer: Viewer) {
-        const video = isValidObjectId(id) ? await Video.findById(id).select('owner status visibility removedAt ownerSuspended').lean() : null;
-        return video && video.status === 'ready' && canWatch(video, viewer) ? video : null;
-    }
-
-    /** A comment plus its video, both still visible to the viewer. */
-    async function visibleComment(id: string, viewer: Viewer) {
-        const comment = isValidObjectId(id) ? await Comment.findById(id).lean() : null;
-        if (!comment || comment.authorSuspended) return null;
-        const video = await watchable(comment.video.toString(), viewer);
-        return video ? { comment, video } : null;
-    }
-
     function cursorQuery(req: Request, res: Response) {
         const result = cursorQuerySchema.safeParse(req.query);
         if (!result.success) {
@@ -107,7 +91,7 @@ export function createCommentsRouter(config: Config): Router {
     router.get('/videos/:id/comments', viewerAuth, async (req, res) => {
         const q = cursorQuery(req, res);
         if (!q) return;
-        const video = await watchable(req.params.id as string, viewerOf(req));
+        const video = await watchableVideo(req.params.id as string, viewerOf(req));
         if (!video) return notFound(res);
         const rows = await Comment.find({ video: video._id, parent: null, authorSuspended: false, ...afterCursor(decodeCursor(q.cursor)) })
             .sort({ createdAt: -1, _id: -1 })
@@ -137,7 +121,7 @@ export function createCommentsRouter(config: Config): Router {
         const input = parseOr422(createCommentSchema, req.body, res);
         if (!input) return;
         const viewer = viewerOf(req)!;
-        const video = await watchable(req.params.id as string, viewer);
+        const video = await watchableVideo(req.params.id as string, viewer);
         if (!video) return notFound(res);
 
         let parent: Types.ObjectId | null = null;
@@ -177,11 +161,7 @@ export function createCommentsRouter(config: Config): Router {
         res.json({ comment: dto });
     });
 
-    /**
-     * A comment with replies becomes a tombstone so the thread stays readable;
-     * otherwise it's removed. Removing the last reply under a tombstone removes
-     * the tombstone too.
-     */
+    /** See deleteComment for tombstones; a moderator's delete is audited. */
     router.delete('/comments/:id', signedIn, async (req, res) => {
         const viewer = viewerOf(req)!;
         const found = await visibleComment(req.params.id as string, viewer);
@@ -194,30 +174,7 @@ export function createCommentsRouter(config: Config): Router {
             return;
         }
 
-        // Claim the delete first, so two requests can't both decrement.
-        const claimed = await Comment.findOneAndUpdate(
-            { _id: comment._id, deletedAt: null },
-            { $set: { deletedAt: new Date(), body: '' } },
-            { returnDocument: 'after' },
-        ).lean();
-        if (!claimed) return void res.status(204).end();
-
-        await Video.updateOne({ _id: video._id, commentCount: { $gt: 0 } }, { $inc: { commentCount: -1 } });
-        if (!comment.parent && claimed.replyCount === 0) {
-            await Comment.deleteOne({ _id: comment._id });
-        } else if (comment.parent) {
-            await Comment.deleteOne({ _id: comment._id });
-            const parent = await Comment.findOneAndUpdate(
-                { _id: comment.parent, replyCount: { $gt: 0 } },
-                { $inc: { replyCount: -1 } },
-                { returnDocument: 'after' },
-            ).lean();
-            if (parent?.deletedAt && parent.replyCount === 0) await Comment.deleteOne({ _id: parent._id });
-        }
-
-        if (!may.isAuthor && !may.isVideoOwner) {
-            await audit(viewer.id, 'comment.deleted', comment.author.toString(), { excerpt: comment.body.slice(0, 120) }, video._id.toString());
-        }
+        await deleteComment(comment, viewer.id, { audit: !may.isAuthor && !may.isVideoOwner });
         res.status(204).end();
     });
 

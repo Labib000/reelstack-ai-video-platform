@@ -62,6 +62,8 @@ export function useLibrary() {
     () => ({
       signedIn: uid !== null,
       uid,
+      /** The "Log in to …" toast, for other signed-in-only actions. */
+      promptLogin,
       state,
       has: (list: LibraryList, id: string) => state[list].includes(id),
       toggle(list: LibraryList, id: string): boolean | null {

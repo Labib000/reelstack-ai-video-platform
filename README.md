@@ -72,6 +72,7 @@ A long-form video platform built with the MERN stack and TypeScript. It has adap
   - **race-safe counters:** a like or subscribe moves the count only when a row was really inserted or deleted, so double clicks and parallel requests can't skew it
   - buttons update optimistically and roll back with a message if the server refuses; clicks on one button reach the server in order
 - **Comments (Phase 4c):** newest first, one level of replies (oldest first), edit, delete by the author, the video's owner or a moderator (audited); a deleted comment with replies stays as a tombstone; 10 a minute and 200 a day per user; a suspended user's comments are hidden until unban; deleting a video removes its comments, likes, saves and history entries
+- **Reporting:** signed-in users report a video or a comment (spam, harassment, hate speech, violent or graphic, sexual content, misinformation, copyright, or something else with a short explanation). One open report per person per item, 10 an hour and 50 a day, never your own content, and nothing is hidden until a moderator decides. Reports close by themselves when the content is deleted or removed elsewhere
 - **View counts:** a view counts once per viewer per 30 minutes (Redis `SET NX EX`) and only with a valid playback token for that video; counts wait in a Redis hash and the worker adds them to MongoDB in one batch every 30 s (falls back to a direct `$inc` if Redis is down)
 - **Client UI:**
   - a cinematic home page with a featured "stage" and shelves
@@ -85,7 +86,7 @@ A long-form video platform built with the MERN stack and TypeScript. It has adap
   - **Users:** search by name, email or @handle; filter by role and status; change roles; sign a user out of every device; suspend or unsuspend
   - **Audit log:** every admin action, who did it and when
   - **Videos:** every upload with owner, size, resolution and pipeline state; remove with a reason (the owner sees it), restore, re-run a failed file check, all audited
-  - **Reports:** a moderation queue on demo data (reporting isn't built yet)
+  - **Reports:** one case per reported video or comment, grouping every report on it (reasons with counts, the newest reporters' notes, a link to the author for suspending); **dismiss** or **remove** the content, both audited; open and resolved tabs; an open-count badge in the nav and on the dashboard
   - **After login, staff choose** between the admin console and the app (and can remember the choice)
 - **Direct-to-storage video uploads:**
   - the browser splits the file into 10 MB parts and PUTs them **straight to S3-compatible storage** (RustFS locally, R2 in prod) with presigned URLs; video bytes never pass through the API
@@ -102,7 +103,7 @@ A long-form video platform built with the MERN stack and TypeScript. It has adap
 - **Account suspension that takes effect immediately:** login, token refresh and every authenticated request refuse a suspended account, and all its sessions are revoked.
 - **Health endpoint** reporting MongoDB and Redis status.
 
-> Everything you browse is real data from the API, including likes, Watch later, history and subscriptions, which are stored per account and follow you across devices. Videos have comments with one level of replies. The admin Reports queue is still demo data. Ask, transcripts and chapters return in Phase 5.
+> Everything you browse is real data from the API, including likes, Watch later, history and subscriptions, which are stored per account and follow you across devices. Videos have comments with one level of replies, and anything can be reported to the moderators' Reports queue. Ask, transcripts and chapters return in Phase 5.
 
 ### In progress / planned
 - **Groq Whisper** transcription, then embeddings, then **RAG with timestamp citations**
@@ -425,6 +426,10 @@ All routes are under `/api`. Errors use one shape, `{ message, errors? }`; valid
 | `POST` | `/videos/:id/comments` | Bearer | Comment, or reply with `parentId` (one level deep). 10 per minute, 200 per day per user |
 | `PATCH` | `/comments/:id` | Bearer (author) | Edit |
 | `DELETE` | `/comments/:id` | Bearer (author, video owner or `comment:moderate`) | Delete; kept as a tombstone while it has replies. Moderator deletes are audited |
+| `POST` | `/reports` | Bearer | Report a video or comment you can see. Idempotent while open; 10 per hour, 50 per day per user |
+| `GET` | `/admin/reports?status=&kind=&page=` | Bearer + `moderation:view` | Reported items as cases, most reported first (or resolved, newest decision first) |
+| `GET` | `/admin/reports/count` | Bearer + `moderation:view` | Reported items waiting for a decision |
+| `POST` | `/admin/reports/resolve` | Bearer + `video:moderate` / `comment:moderate` | Dismiss, or remove the content; closes every open report on it (409 if already handled) |
 | `POST` | `/videos/:id/view` | playback token in body | Count a view (once per viewer per 30 min) |
 | `GET` | `/playback/:id/master.m3u8` · `/:height.m3u8` | `?token=` | HLS playlists; media URLs are signed |
 | `GET` | `/admin/videos?q=&status=&page=` | Bearer + `moderation:view` | Every upload, with owner |
@@ -446,13 +451,13 @@ Username availability is public on purpose (handles are public). There is delibe
 ```
 reelstack/
 ├── shared/                 @reelstack/shared: zod schemas, DTOs, permissions
-│   └── src/  auth.ts · permissions.ts · video.ts · library.ts · comments.ts · health.ts · errors.ts
+│   └── src/  auth.ts · permissions.ts · video.ts · library.ts · comments.ts · reports.ts · health.ts · errors.ts
 ├── server/                 Express API
 │   ├── src/
 │   │   ├── auth/           tokens, refresh rotation, cookies, argon2
 │   │   ├── middleware/     requireAuth, requirePermission, CSRF, rate limits, validation
-│   │   ├── models/         User, RefreshToken, RateLimit, AuditLog, Video, Like, WatchLater, WatchHistory, Subscription, Comment
-│   │   ├── routes/         auth, admin, videos, playback, catalog, library, comments, health
+│   │   ├── models/         User, RefreshToken, RateLimit, AuditLog, Video, Like, WatchLater, WatchHistory, Subscription, Comment, Report
+│   │   ├── routes/         auth, admin, videos, playback, catalog, library, comments, reports, adminReports, health
 │   │   ├── lib/            logger (pino), redis, rate-limit store, storage (S3), queue (BullMQ)
 │   │   ├── media/          probe, ladder, ffmpeg, transcode
 │   │   ├── worker.ts       the BullMQ worker process
@@ -507,13 +512,13 @@ npm run test -w client         # client: refresh handling, forms, password scori
 | 0 | Monorepo, Docker infra | ✅ Done |
 | 1 | JWT auth, refresh rotation, sessions, roles, rate limits, 3-step signup | ✅ Done |
 | — | Client UI: shell, home, watch, library, auth screens | ✅ Done |
-| — | Admin console: dashboard, users, suspensions, audit log, video moderation, demo seed | ✅ Done (reports on demo data) |
+| — | Admin console: dashboard, users, suspensions, audit log, video moderation, reports queue, demo seed | ✅ Done |
 | 2 | Upload pipeline: S3 multipart direct to RustFS / R2 with presigned URLs, quotas, BullMQ worker with an ffprobe check, Your videos | ✅ Done |
 | 3 | **Transcode and playback:** FFmpeg → 360p/720p/1080p HLS plus a thumbnail, protected playback, hls.js player | ✅ Done |
 | 4a | **Real catalogue:** feed, categories, for-you, channels, text search, up next, batched view counts, `seed:videos` | ✅ Done |
 | 4b | Likes, Watch later, history and resume, subscriptions on the API | ✅ Done |
 | 4c | Comments with replies, editing and moderation | ✅ Done |
-| — | Reporting videos and comments (real admin Reports queue) | 🗓 Planned |
+| — | Reporting videos and comments, with a real admin Reports queue | ✅ Done |
 | 5 | **Ask the Video:** Whisper transcripts → embeddings → hybrid retrieval → cited answers; moment search | ⏳ Next |
 | 6 | **Prometheus + Grafana**, k6 load tests, GitHub Actions CI, deploy (API + worker on Render/Fly, client on Vercel, R2, Atlas, managed Redis) | 🗓 Planned |
 

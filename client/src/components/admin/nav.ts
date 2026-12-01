@@ -8,6 +8,8 @@ export interface AdminNavItem {
   /** Hidden unless the role grants this. Console access itself is moderation:view. */
   permission?: Permission
   badge?: string
+  /** Show the number of reported items waiting for a decision. */
+  countOpenReports?: boolean
 }
 
 export const ADMIN_NAV: { title: string; items: AdminNavItem[] }[] = [
@@ -16,7 +18,7 @@ export const ADMIN_NAV: { title: string; items: AdminNavItem[] }[] = [
     title: 'Content',
     items: [
       { to: '/admin/videos', label: 'Videos', icon: VideoIcon },
-      { to: '/admin/reports', label: 'Reports', icon: FlagIcon, badge: 'Demo' },
+      { to: '/admin/reports', label: 'Reports', icon: FlagIcon, countOpenReports: true },
     ],
   },
   {

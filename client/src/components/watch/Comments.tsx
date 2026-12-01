@@ -1,5 +1,5 @@
 import { COMMENT_MAX, type CommentDTO } from '@reelstack/shared'
-import { ChevronDownIcon, ChevronUpIcon, MessageSquareIcon, MoreVerticalIcon, PencilIcon, Trash2Icon } from 'lucide-react'
+import { ChevronDownIcon, ChevronUpIcon, FlagIcon, MessageSquareIcon, MoreVerticalIcon, PencilIcon, Trash2Icon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { deleteComment, editComment, fetchComments, fetchReplies, postComment } from '@/api/comments'
 import { apiError } from '@/api/http'
 import { useAuth } from '@/auth/context'
+import ReportDialog from '@/components/ReportDialog'
 import { UserAvatar } from '@/components/admin/parts'
 import LoadMore from '@/components/media/LoadMore'
 import { Button } from '@/components/ui/button'
@@ -145,6 +146,10 @@ function CommentItem({
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const author = comment.author
+  const { user } = useAuth()
+  const [reporting, setReporting] = useState(false)
+  // Signed-in people can report someone else's comment.
+  const canReport = !!user && !comment.deleted && !!author && author.id !== user.id
 
   const remove = async () => {
     setBusy(true)
@@ -194,7 +199,7 @@ function CommentItem({
           </Button>
         )}
       </div>
-      {!editing && (comment.canEdit || comment.canDelete) && (
+      {!editing && (comment.canEdit || comment.canDelete || canReport) && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" className="size-8 shrink-0 rounded-full" aria-label="Comment actions" disabled={busy}>
@@ -212,9 +217,15 @@ function CommentItem({
                 <Trash2Icon /> Delete
               </DropdownMenuItem>
             )}
+            {canReport && (
+              <DropdownMenuItem onSelect={() => setReporting(true)}>
+                <FlagIcon /> Report
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+      {reporting && <ReportDialog kind="comment" targetId={comment.id} onClose={() => setReporting(false)} />}
     </div>
   )
 }

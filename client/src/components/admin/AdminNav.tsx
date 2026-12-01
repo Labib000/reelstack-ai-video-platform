@@ -3,6 +3,7 @@ import { motion } from 'motion/react'
 import { Link, useLocation } from 'react-router-dom'
 
 import { useAuth } from '@/auth/context'
+import { useOpenReports } from '@/hooks/use-open-reports'
 import { cn } from '@/lib/utils'
 
 import { ADMIN_NAV } from './nav'
@@ -11,6 +12,7 @@ import { ADMIN_NAV } from './nav'
 export default function AdminNav({ onNavigate, rule }: { onNavigate?: () => void; rule: string }) {
   const { user } = useAuth()
   const { pathname } = useLocation()
+  const openReports = useOpenReports()
 
   return (
     <>
@@ -21,7 +23,7 @@ export default function AdminNav({ onNavigate, rule }: { onNavigate?: () => void
           <div key={group.title} className="space-y-0.5 border-b border-glass-border py-3 last:border-0">
             <p className="px-3 pb-1.5 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">{group.title}</p>
             <nav aria-label={group.title}>
-              {items.map(({ to, label, icon: Icon, badge }) => {
+              {items.map(({ to, label, icon: Icon, badge, countOpenReports }) => {
                 const active = pathname === to || pathname.startsWith(`${to}/`)
                 return (
                   <Link
@@ -38,6 +40,11 @@ export default function AdminNav({ onNavigate, rule }: { onNavigate?: () => void
                     <Icon className="size-[18px] shrink-0" />
                     <span className="flex-1 truncate">{label}</span>
                     {badge && <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{badge}</span>}
+                    {countOpenReports && !!openReports && (
+                      <span className="min-w-5 rounded-full bg-red-500/15 px-1.5 py-0.5 text-center text-[11px] font-semibold text-red-600 tabular-nums dark:text-red-400" aria-label={`${openReports} open`}>
+                        {openReports > 99 ? '99+' : openReports}
+                      </span>
+                    )}
                   </Link>
                 )
               })}

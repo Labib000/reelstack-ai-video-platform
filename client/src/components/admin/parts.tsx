@@ -1,5 +1,5 @@
 import type { AdminUserDTO } from '@reelstack/shared'
-import { ChevronLeftIcon, ChevronRightIcon, FlaskConicalIcon, type LucideIcon, TrendingDownIcon, TrendingUpIcon } from 'lucide-react'
+import { ChevronLeftIcon, ChevronRightIcon, type LucideIcon, TrendingDownIcon, TrendingUpIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -67,17 +67,6 @@ export function StatCard({
         )}
         {hint}
       </div>
-    </div>
-  )
-}
-
-export function DemoBanner({ children }: { children: ReactNode }) {
-  return (
-    <div className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm">
-      <FlaskConicalIcon className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-      <p>
-        <span className="font-semibold">Demo data.</span> <span className="text-muted-foreground">{children}</span>
-      </p>
     </div>
   )
 }

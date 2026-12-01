@@ -1,5 +1,5 @@
 import { can } from '@reelstack/shared'
-import { ActivityIcon, BanIcon, CpuIcon, FilmIcon, MessageSquareTextIcon, UserPlusIcon, UsersIcon } from 'lucide-react'
+import { ActivityIcon, BanIcon, CpuIcon, FilmIcon, FlagIcon, MessageSquareTextIcon, UserPlusIcon, UsersIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
@@ -153,7 +153,7 @@ export default function Dashboard() {
               </Link>
             }
           >
-            <ul className="grid gap-3 sm:grid-cols-3">
+            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <li className="rounded-xl border border-border p-4">
                 <FilmIcon className="size-5 text-brand" />
                 <p className="mt-3 text-sm font-medium">Videos</p>
@@ -173,6 +173,20 @@ export default function Dashboard() {
                     </Link>
                   ) : (
                     <span className="text-green-600 dark:text-green-400">0 failed</span>
+                  )}
+                </p>
+              </li>
+              <li className="rounded-xl border border-border p-4">
+                <FlagIcon className="size-5 text-brand" />
+                <p className="mt-3 text-sm font-medium">Reports</p>
+                <p className="text-xs text-muted-foreground">Reported items waiting for a decision</p>
+                <p className="mt-2 font-display text-2xl font-bold tabular-nums">
+                  {data.reports.open > 0 ? (
+                    <Link to="/admin/reports" className="text-amber-700 hover:underline dark:text-amber-400">
+                      {data.reports.open} open
+                    </Link>
+                  ) : (
+                    <span className="text-green-600 dark:text-green-400">0 open</span>
                   )}
                 </p>
               </li>
