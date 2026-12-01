@@ -23,10 +23,14 @@ export function decodeCursor(cursor: string | undefined): CursorKey | null {
     return { at: new Date(time), id: new Types.ObjectId(id) };
 }
 
-/** The filter for "after this cursor" on a `{ [field]: -1, _id: -1 }` sort. */
-export function afterCursor(cursor: CursorKey | null, field = 'createdAt'): Record<string, unknown> {
+/**
+ * The filter for "after this cursor" on a `{ [field]: -1, _id: -1 }` sort, or
+ * on `{ [field]: 1, _id: 1 }` with `order` 1 (oldest first).
+ */
+export function afterCursor(cursor: CursorKey | null, field = 'createdAt', order: 1 | -1 = -1): Record<string, unknown> {
     if (!cursor) return {};
-    return { $or: [{ [field]: { $lt: cursor.at } }, { [field]: cursor.at, _id: { $lt: cursor.id } }] };
+    const op = order === 1 ? '$gt' : '$lt';
+    return { $or: [{ [field]: { [op]: cursor.at } }, { [field]: cursor.at, _id: { [op]: cursor.id } }] };
 }
 
 /**

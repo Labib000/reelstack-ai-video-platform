@@ -1,5 +1,5 @@
 import { AUDIT_ACTIONS, type AuditAction, type AuditEntryDTO } from '@reelstack/shared'
-import { BanIcon, EyeOffIcon, FileClockIcon, LogOutIcon, RotateCcwIcon, ShieldIcon, UndoIcon, VideoIcon } from 'lucide-react'
+import { BanIcon, EyeOffIcon, FileClockIcon, LogOutIcon, MessageSquareXIcon, RotateCcwIcon, ShieldIcon, UndoIcon, VideoIcon } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { listAudit } from '@/api/admin'
@@ -20,6 +20,7 @@ const ICONS: Record<AuditAction, { icon: typeof BanIcon; tone: string }> = {
   'video.removed': { icon: EyeOffIcon, tone: 'bg-red-500/15 text-red-600 dark:text-red-400' },
   'video.restored': { icon: VideoIcon, tone: 'bg-green-500/15 text-green-700 dark:text-green-400' },
   'video.reprocessed': { icon: RotateCcwIcon, tone: 'bg-violet-500/15 text-violet-600 dark:text-violet-400' },
+  'comment.deleted': { icon: MessageSquareXIcon, tone: 'bg-red-500/15 text-red-600 dark:text-red-400' },
 }
 
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })

@@ -11,6 +11,7 @@ import { apiNotFound, errorHandler } from './middleware/errors.js';
 import { createAdminRouter } from './routes/admin.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createCatalogRouter } from './routes/catalog.js';
+import { createCommentsRouter } from './routes/comments.js';
 import { healthRouter } from './routes/health.js';
 import { createLibraryRouter } from './routes/library.js';
 import { createPlaybackRouter } from './routes/playback.js';
@@ -46,6 +47,7 @@ export function createApp(config: Config, logger: Logger, deps: AppDeps = defaul
     // Before /api/videos, which requires signing in: watching doesn't.
     app.use('/api', createPlaybackRouter(config, deps.storage));
     app.use('/api', createCatalogRouter(config, deps.storage, deps.views));
+    app.use('/api', createCommentsRouter(config));
     app.use('/api/me', createLibraryRouter(config, deps.storage));
     app.use('/api/videos', createVideosRouter(config, logger, deps.storage, deps.jobs));
 

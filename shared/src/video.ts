@@ -171,6 +171,7 @@ export interface WatchVideoDTO {
     category: Category | null;
     views: number;
     likes: number;
+    commentCount: number;
     createdAt: string;
     thumbnailUrl: string | null;
     channel: ChannelDTO;

@@ -13,6 +13,7 @@ import VideoCard from '@/components/media/VideoCard'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import Comments from '@/components/watch/Comments'
 import HlsPlayer from '@/components/watch/HlsPlayer'
 import { useLibrary } from '@/hooks/use-library'
 import { useRequest } from '@/hooks/use-request'
@@ -197,6 +198,7 @@ function Loaded({ id }: { id: string }) {
           </p>
           {video.description && <p className="mt-2 break-words whitespace-pre-line text-muted-foreground">{video.description}</p>}
         </div>
+        <Comments videoId={video.id} initialCount={video.commentCount} />
       </div>
 
       {(related.loading || (related.data?.length ?? 0) > 0) && (

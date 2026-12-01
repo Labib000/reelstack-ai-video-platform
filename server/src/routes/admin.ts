@@ -25,6 +25,7 @@ import { requireAuth } from '../middleware/requireAuth.js';
 import { requirePermission } from '../middleware/requirePermission.js';
 import { fieldErrors, parseOr422, sendValidationErrors } from '../middleware/validate.js';
 import { AuditLog, audit, toAuditEntryDTO } from '../models/AuditLog.js';
+import { Comment } from '../models/Comment.js';
 import { RefreshToken } from '../models/RefreshToken.js';
 import { User, type UserFields, toAdminUserDTO, toUserDTO } from '../models/User.js';
 import { Video, toAdminVideoDTO } from '../models/Video.js';
@@ -224,6 +225,7 @@ export function createAdminRouter(config: Config, logger: Logger, storage: Stora
         await sessions.revokeAllForUser(user._id.toString(), 'banned');
         // Their channel and videos disappear from public lists at once.
         await Video.updateMany({ owner: user._id }, { $set: { ownerSuspended: true } });
+        await Comment.updateMany({ author: user._id }, { $set: { authorSuspended: true } });
         await audit(req.user!.id, 'user.banned', user._id.toString(), { reason: input.reason });
 
         const updated = await User.findById(user._id).lean();
@@ -239,6 +241,7 @@ export function createAdminRouter(config: Config, logger: Logger, storage: Stora
         }
         await User.updateOne({ _id: user._id }, { $set: { bannedAt: null, banReason: null, bannedBy: null } });
         await Video.updateMany({ owner: user._id }, { $set: { ownerSuspended: false } });
+        await Comment.updateMany({ author: user._id }, { $set: { authorSuspended: false } });
         await audit(req.user!.id, 'user.unbanned', user._id.toString());
         const updated = await User.findById(user._id).lean();
         res.json({ user: (await adminDTOs([updated!]))[0] });

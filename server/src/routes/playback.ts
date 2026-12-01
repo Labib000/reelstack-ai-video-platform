@@ -76,6 +76,7 @@ export function createPlaybackRouter(config: Config, storage: Storage): Router {
                 category: (video.category as Category | null) ?? null,
                 views: video.views ?? 0,
                 likes: video.likes ?? 0,
+                commentCount: video.commentCount ?? 0,
                 createdAt: video.createdAt.toISOString(),
                 thumbnailUrl: video.thumbnailKey ? await storage.signStable(video.thumbnailKey) : null,
                 channel: owner ? toChannelDTO(owner) : UNKNOWN_CHANNEL,

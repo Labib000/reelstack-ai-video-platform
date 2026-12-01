@@ -62,6 +62,8 @@ const videoSchema = new Schema(
 
         views: { type: Number, default: 0 },
         likes: { type: Number, default: 0 },
+        /** Comments and replies that aren't deleted. */
+        commentCount: { type: Number, default: 0 },
     },
     { timestamps: true, versionKey: false },
 );

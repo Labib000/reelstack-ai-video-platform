@@ -24,6 +24,8 @@ export function describeAudit(e: AuditEntryDTO): string {
       return `${actor} restored ${target}’s video “${video}”`
     case 'video.reprocessed':
       return `${actor} re-ran the file check on ${target}’s video “${video}”`
+    case 'comment.deleted':
+      return `${actor} deleted ${target}’s comment on “${video}”`
   }
 }
 
@@ -35,4 +37,5 @@ export const AUDIT_LABELS: Record<AuditEntryDTO['action'], string> = {
   'video.removed': 'Video removals',
   'video.restored': 'Video restores',
   'video.reprocessed': 'Video reprocessing',
+  'comment.deleted': 'Comment deletions',
 }

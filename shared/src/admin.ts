@@ -80,6 +80,7 @@ export const AUDIT_ACTIONS = [
     'video.removed',
     'video.restored',
     'video.reprocessed',
+    'comment.deleted',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

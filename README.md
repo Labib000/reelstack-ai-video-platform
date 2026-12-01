@@ -66,6 +66,12 @@ A long-form video platform built with the MERN stack and TypeScript. It has adap
   - "Up next" on the watch page: same category first, then newest
   - one listing rule everywhere: only ready, public videos that aren't taken down and whose owner isn't suspended ever appear in a list; unlisted videos open only by link
   - every video has a **category** (the same 8 topics as signup interests), picked while it uploads or later
+- **Your library on the server (Phase 4b):**
+  - likes, Watch later, watch history and subscriptions are stored per account under `/api/me`, with a Subscriptions feed
+  - the watch page resumes where you stopped; history can be paused, cleared or edited
+  - **race-safe counters:** a like or subscribe moves the count only when a row was really inserted or deleted, so double clicks and parallel requests can't skew it
+  - buttons update optimistically and roll back with a message if the server refuses; clicks on one button reach the server in order
+- **Comments (Phase 4c):** newest first, one level of replies (oldest first), edit, delete by the author, the video's owner or a moderator (audited); a deleted comment with replies stays as a tombstone; 10 a minute and 200 a day per user; a suspended user's comments are hidden until unban; deleting a video removes its comments, likes, saves and history entries
 - **View counts:** a view counts once per viewer per 30 minutes (Redis `SET NX EX`) and only with a valid playback token for that video; counts wait in a Redis hash and the worker adds them to MongoDB in one batch every 30 s (falls back to a direct `$inc` if Redis is down)
 - **Client UI:**
   - a cinematic home page with a featured "stage" and shelves
@@ -73,13 +79,13 @@ A long-form video platform built with the MERN stack and TypeScript. It has adap
   - a ⌘K search palette
   - a floating glass sidebar on desktop and a drawer on mobile
   - light and dark themes, responsive from 390px up
-- **Watch page:** the HLS player, channel link with Subscribe, Save, share-at-this-moment, views, category and Up next
+- **Watch page:** the HLS player (resumes where you stopped), channel link with Subscribe, Like, Save, share-at-this-moment, views, category, comments and Up next
 - **Admin console** (`/admin`) for moderators and admins:
   - **Dashboard:** live user totals, a 30-day signup chart, role split, top interests, newest members, video count, storage used and pipeline failures
   - **Users:** search by name, email or @handle; filter by role and status; change roles; sign a user out of every device; suspend or unsuspend
   - **Audit log:** every admin action, who did it and when
   - **Videos:** every upload with owner, size, resolution and pipeline state; remove with a reason (the owner sees it), restore, re-run a failed file check, all audited
-  - **Reports:** a moderation queue on demo data until comments exist
+  - **Reports:** a moderation queue on demo data (reporting isn't built yet)
   - **After login, staff choose** between the admin console and the app (and can remember the choice)
 - **Direct-to-storage video uploads:**
   - the browser splits the file into 10 MB parts and PUTs them **straight to S3-compatible storage** (RustFS locally, R2 in prod) with presigned URLs; video bytes never pass through the API
@@ -96,7 +102,7 @@ A long-form video platform built with the MERN stack and TypeScript. It has adap
 - **Account suspension that takes effect immediately:** login, token refresh and every authenticated request refuse a suspended account, and all its sessions are revoked.
 - **Health endpoint** reporting MongoDB and Redis status.
 
-> Everything you browse is real data from the API, including likes, Watch later, history and subscriptions, which are stored per account and follow you across devices. The admin Reports queue is demo data until comments arrive (Phase 4c). Ask, transcripts and chapters return in Phase 5.
+> Everything you browse is real data from the API, including likes, Watch later, history and subscriptions, which are stored per account and follow you across devices. Videos have comments with one level of replies. The admin Reports queue is still demo data. Ask, transcripts and chapters return in Phase 5.
 
 ### In progress / planned
 - **Groq Whisper** transcription, then embeddings, then **RAG with timestamp citations**
@@ -414,6 +420,11 @@ All routes are under `/api`. Errors use one shape, `{ message, errors? }`; valid
 | `DELETE` | `/me/history/:videoId` · `/me/history` | Bearer | Remove one entry / clear history |
 | `PUT` | `/me/history/paused` | Bearer | Pause or resume history |
 | `GET` | `/me/likes` · `/me/watch-later` · `/me/history` · `/me/subscriptions` | Bearer | The lists, newest first, cursor-paginated |
+| `GET` | `/videos/:id/comments?cursor=` | optional Bearer | Top-level comments, newest first. 404 if the viewer can't watch the video |
+| `GET` | `/comments/:id/replies?cursor=` | optional Bearer | Replies, oldest first |
+| `POST` | `/videos/:id/comments` | Bearer | Comment, or reply with `parentId` (one level deep). 10 per minute, 200 per day per user |
+| `PATCH` | `/comments/:id` | Bearer (author) | Edit |
+| `DELETE` | `/comments/:id` | Bearer (author, video owner or `comment:moderate`) | Delete; kept as a tombstone while it has replies. Moderator deletes are audited |
 | `POST` | `/videos/:id/view` | playback token in body | Count a view (once per viewer per 30 min) |
 | `GET` | `/playback/:id/master.m3u8` · `/:height.m3u8` | `?token=` | HLS playlists; media URLs are signed |
 | `GET` | `/admin/videos?q=&status=&page=` | Bearer + `moderation:view` | Every upload, with owner |
@@ -435,13 +446,13 @@ Username availability is public on purpose (handles are public). There is delibe
 ```
 reelstack/
 ├── shared/                 @reelstack/shared: zod schemas, DTOs, permissions
-│   └── src/  auth.ts · permissions.ts · video.ts · library.ts · health.ts · errors.ts
+│   └── src/  auth.ts · permissions.ts · video.ts · library.ts · comments.ts · health.ts · errors.ts
 ├── server/                 Express API
 │   ├── src/
 │   │   ├── auth/           tokens, refresh rotation, cookies, argon2
 │   │   ├── middleware/     requireAuth, requirePermission, CSRF, rate limits, validation
-│   │   ├── models/         User, RefreshToken, RateLimit, AuditLog, Video, Like, WatchLater, WatchHistory, Subscription
-│   │   ├── routes/         auth, admin, videos, playback, catalog, library, health
+│   │   ├── models/         User, RefreshToken, RateLimit, AuditLog, Video, Like, WatchLater, WatchHistory, Subscription, Comment
+│   │   ├── routes/         auth, admin, videos, playback, catalog, library, comments, health
 │   │   ├── lib/            logger (pino), redis, rate-limit store, storage (S3), queue (BullMQ)
 │   │   ├── media/          probe, ladder, ffmpeg, transcode
 │   │   ├── worker.ts       the BullMQ worker process
@@ -500,8 +511,9 @@ npm run test -w client         # client: refresh handling, forms, password scori
 | 2 | Upload pipeline: S3 multipart direct to RustFS / R2 with presigned URLs, quotas, BullMQ worker with an ffprobe check, Your videos | ✅ Done |
 | 3 | **Transcode and playback:** FFmpeg → 360p/720p/1080p HLS plus a thumbnail, protected playback, hls.js player | ✅ Done |
 | 4a | **Real catalogue:** feed, categories, for-you, channels, text search, up next, batched view counts, `seed:videos` | ✅ Done |
-| 4b | Likes, Watch later, history and resume, subscriptions on the API | ⏳ Next |
-| 4c | Comments and reporting (real admin Reports queue) | 🗓 Planned |
-| 5 | **Ask the Video:** Whisper transcripts → embeddings → hybrid retrieval → cited answers; moment search | 🗓 Planned |
+| 4b | Likes, Watch later, history and resume, subscriptions on the API | ✅ Done |
+| 4c | Comments with replies, editing and moderation | ✅ Done |
+| — | Reporting videos and comments (real admin Reports queue) | 🗓 Planned |
+| 5 | **Ask the Video:** Whisper transcripts → embeddings → hybrid retrieval → cited answers; moment search | ⏳ Next |
 | 6 | **Prometheus + Grafana**, k6 load tests, GitHub Actions CI, deploy (API + worker on Render/Fly, client on Vercel, R2, Atlas, managed Redis) | 🗓 Planned |
 
