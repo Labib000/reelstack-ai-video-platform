@@ -6,40 +6,11 @@ import { describe, expect, it } from 'vitest';
 import { User } from '../src/models/User.js';
 import { Video } from '../src/models/Video.js';
 import { CSRF, registerUser, useTestApp } from './support/app.js';
+import { auth, user as makeUser, video } from './support/factories.js';
 
 const { app } = useTestApp();
 
-const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
-let n = 0;
-
-/** A finished video straight in the database (the pipeline is tested elsewhere). */
-async function video(ownerId: string, over: Record<string, unknown> = {}) {
-    n += 1;
-    return Video.create({
-        owner: new Types.ObjectId(ownerId),
-        title: `Video ${n}`,
-        description: '',
-        category: 'Programming',
-        status: 'ready',
-        visibility: 'public',
-        sourceKey: 's',
-        partSize: 1,
-        sizeBytes: 1,
-        contentType: 'video/mp4',
-        durationSec: 60,
-        width: 640,
-        height: 360,
-        hlsPrefix: 'hls/x/',
-        renditions: [360],
-        ...over,
-    });
-}
-
-async function user(role: Role = 'user') {
-    const u = await registerUser(app);
-    if (role !== 'user') await User.updateOne({ _id: u.userId }, { $set: { role } });
-    return u;
-}
+const user = (role?: Role) => makeUser(app, role);
 
 const ids = (res: request.Response) => (res.body.items as { id: string }[]).map((v) => v.id);
 
@@ -217,16 +188,5 @@ describe('uploads and edits', () => {
         expect(res.status).toBe(200);
         expect(res.body.video.category).toBe('Science');
         expect((await request(app).patch(`/api/videos/${v._id}`).set(auth(owner.accessToken)).send({ category: 'Gaming' })).status).toBe(422);
-    });
-});
-
-describe('GET /api/lookup', () => {
-    it('keeps the order asked for and skips what the viewer can’t watch', async () => {
-        const owner = await user();
-        const [a, b] = [await video(owner.userId), await video(owner.userId)];
-        const hidden = await video(owner.userId, { visibility: 'private' });
-        const list = `${b._id},${hidden._id},nope,${a._id}`;
-        expect(ids(await request(app).get(`/api/lookup?ids=${list}`))).toEqual([b._id.toString(), a._id.toString()]);
-        expect(ids(await request(app).get(`/api/lookup?ids=${list}`).set(auth(owner.accessToken)))).toHaveLength(3);
     });
 });

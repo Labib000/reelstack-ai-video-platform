@@ -13,6 +13,7 @@ import type { Options } from 'express-rate-limit';
 import { Types, isValidObjectId } from 'mongoose';
 
 import type { Config } from '../config.js';
+import { deleteVideoSocial } from '../lib/cascade.js';
 import type { Jobs } from '../lib/queue.js';
 import type { Logger } from '../lib/logger.js';
 import { rateLimitStore } from '../lib/rateLimitStore.js';
@@ -241,6 +242,7 @@ export function createVideosRouter(config: Config, logger: Logger, storage: Stor
         if (video.uploadId) await storage.abort(video.sourceKey, video.uploadId);
         await Promise.all([storage.deletePrefix(`uploads/${video._id}/`), storage.deletePrefix(`hls/${video._id}/`)]);
         await Video.deleteOne({ _id: video._id });
+        await deleteVideoSocial(video._id);
         res.status(204).end();
     });
 

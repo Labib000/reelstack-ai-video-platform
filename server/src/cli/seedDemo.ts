@@ -12,8 +12,12 @@ import { hashPassword } from '../auth/password.js';
 import { loadConfig } from '../config.js';
 import { connectMongo, disconnectMongo } from '../db.js';
 import { AuditLog } from '../models/AuditLog.js';
+import { Like } from '../models/Like.js';
 import { RefreshToken } from '../models/RefreshToken.js';
+import { Subscription } from '../models/Subscription.js';
 import { User } from '../models/User.js';
+import { WatchHistory } from '../models/WatchHistory.js';
+import { WatchLater } from '../models/WatchLater.js';
 
 const DOMAIN = 'demo.reelstack.test';
 const PASSWORD = 'ReelStack-demo-2026';
@@ -43,6 +47,10 @@ const oldIds = old.map((u) => u._id);
 await Promise.all([
     RefreshToken.deleteMany({ userId: { $in: oldIds } }),
     AuditLog.deleteMany({ $or: [{ actor: { $in: oldIds } }, { target: { $in: oldIds } }] }),
+    Like.deleteMany({ user: { $in: oldIds } }),
+    WatchLater.deleteMany({ user: { $in: oldIds } }),
+    WatchHistory.deleteMany({ user: { $in: oldIds } }),
+    Subscription.deleteMany({ $or: [{ subscriber: { $in: oldIds } }, { channel: { $in: oldIds } }] }),
 ]);
 await User.deleteMany({ _id: { $in: oldIds } });
 

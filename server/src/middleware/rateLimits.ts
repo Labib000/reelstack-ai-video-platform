@@ -67,3 +67,20 @@ export function perIpLimiter(
         ),
     });
 }
+
+/** Per signed-in user (mount after requireAuth); falls back to the IP. */
+export function perUserLimiter(
+    name: string,
+    limit: number,
+    windowMs: number,
+    message = (s: number) => `You're doing that too often. Please try again in ${s} seconds.`,
+): RequestHandler {
+    return rateLimit({
+        ...common,
+        windowMs,
+        limit,
+        store: rateLimitStore(name),
+        keyGenerator: (req) => req.user?.id ?? ip(req),
+        handler: tooMany(message),
+    });
+}

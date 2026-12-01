@@ -6,7 +6,9 @@ import { playbackTtlSec, signPlaybackToken, verifyPlaybackToken } from '../auth/
 import type { Config } from '../config.js';
 import type { Storage } from '../lib/storage.js';
 import { optionalAuth } from '../middleware/requireAuth.js';
+import { Like } from '../models/Like.js';
 import { User } from '../models/User.js';
+import { WatchHistory } from '../models/WatchHistory.js';
 import { UNKNOWN_CHANNEL, Video, type VideoFields, toChannelDTO } from '../models/Video.js';
 
 type Viewer = { id: string; role: Role } | null;
@@ -18,6 +20,12 @@ export function canWatch(
 ): boolean {
     if (viewer && (video.owner.toString() === viewer.id || can(viewer.role, 'video:moderate'))) return true;
     return !video.removedAt && !video.ownerSuspended && video.visibility !== 'private';
+}
+
+/** Pick up where they left off, unless they barely started or had nearly finished. */
+export function resumeAt(progressSec: number, durationSec: number): number | null {
+    if (progressSec < 10 || progressSec > durationSec - 15 || progressSec > durationSec * 0.95) return null;
+    return Math.floor(progressSec);
 }
 
 const isUri = (line: string) => line.trim() !== '' && !line.startsWith('#');
@@ -49,7 +57,11 @@ export function createPlaybackRouter(config: Config, storage: Storage): Router {
     router.get('/videos/:id/watch', optionalAuth(config), async (req, res) => {
         const video = await watchable(req.params.id as string, req.user ?? null);
         if (!video) return notFound(res);
-        const owner = await User.findById(video.owner).select('name username avatarUrl').lean();
+        const [owner, seen, liked] = await Promise.all([
+            User.findById(video.owner).select('name username avatarUrl').lean(),
+            req.user ? WatchHistory.findOne({ user: req.user.id, video: video._id }).select('progressSec').lean() : null,
+            req.user ? Like.exists({ user: req.user.id, video: video._id }) : null,
+        ]);
         const id = video._id.toString();
         const token = signPlaybackToken(id, req.user?.id ?? null, playbackTtlSec(video.durationSec!), config);
         const body: { video: WatchVideoDTO } = {
@@ -70,6 +82,8 @@ export function createPlaybackRouter(config: Config, storage: Storage): Router {
                 isOwner: video.owner.toString() === req.user?.id,
                 removedReason: video.removedReason ?? null,
                 playbackUrl: `/api/playback/${id}/master.m3u8?token=${encodeURIComponent(token)}`,
+                resumeAtSec: resumeAt(seen?.progressSec ?? 0, video.durationSec!),
+                liked: liked !== null,
             },
         };
         res.set('Cache-Control', 'no-store').json(body);

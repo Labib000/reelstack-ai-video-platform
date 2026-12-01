@@ -5,14 +5,15 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { fetchFeed, fetchForYou, fetchPopular } from '@/api/catalog'
+import { fetchHistory, fetchSubscriptionFeed } from '@/api/library'
 import EmptyState from '@/components/EmptyState'
 import Shelf, { ShelfItem } from '@/components/media/Shelf'
 import Stage from '@/components/media/Stage'
 import VideoCard from '@/components/media/VideoCard'
 import { Button } from '@/components/ui/button'
-import { CATEGORIES, type Shelf as ShelfData, getSubscriptionFeed, isCategory, listCategoryShelves } from '@/data'
+import { CATEGORIES, type Shelf as ShelfData, isCategory, listCategoryShelves } from '@/data'
 import { useLibrary } from '@/hooks/use-library'
-import { useVideos } from '@/hooks/use-videos'
+import { useRequest } from '@/hooks/use-request'
 import { cn } from '@/lib/utils'
 
 /** Big outlined rank number beside a card, for the Top 10 shelf. */
@@ -58,12 +59,15 @@ export default function Home() {
   const [loaded, setLoaded] = useState<(HomeData & { category?: string }) | null>(null)
   const data = loaded && loaded.category === category ? loaded : null
   const [forYou, setForYou] = useState<VideoSummaryDTO[]>([])
-  const [subsFeed, setSubsFeed] = useState<VideoSummaryDTO[]>([])
-
-  const history = lib.state.history.slice(0, 10)
-  const continueVideos = useVideos(history.map((h) => h.id))
-  const progressOf = useMemo(() => new Map(history.map((h) => [h.id, h.progress])), [history])
-  const subsKey = lib.state.subscriptions.join(',')
+  const none = () => Promise.resolve({ items: [], nextCursor: null })
+  const history = useRequest(`home-history:${lib.uid}:${lib.state.historyVersion}`, (signal) => (lib.signedIn ? fetchHistory({ limit: 10 }, signal) : none()))
+  const continueVideos = history.data?.items.map((h) => h.video)
+  const progressOf = useMemo(() => new Map(history.data?.items.map((h) => [h.video.id, h.video.durationSec ? h.progressSec / h.video.durationSec : 0])), [history.data])
+  // Reloads when the user follows or unfollows someone.
+  const subs = useRequest(`home-subs:${lib.uid}:${lib.state.subscriptions.length}`, (signal) =>
+    lib.signedIn && lib.state.subscriptions.length ? fetchSubscriptionFeed({ limit: 10 }, signal) : none(),
+  )
+  const subsFeed = subs.data?.items ?? []
 
   useEffect(() => {
     const controller = new AbortController()
@@ -83,14 +87,6 @@ export default function Home() {
     fetchForYou(controller.signal).then(setForYou, () => {})
     return () => controller.abort()
   }, [lib.signedIn])
-
-  useEffect(() => {
-    let cancelled = false
-    void getSubscriptionFeed(subsKey ? subsKey.split(',') : []).then((v) => !cancelled && setSubsFeed(v.slice(0, 10)))
-    return () => {
-      cancelled = true
-    }
-  }, [subsKey])
 
   const empty = data && data.popular.length === 0 && data.fresh.length === 0
 

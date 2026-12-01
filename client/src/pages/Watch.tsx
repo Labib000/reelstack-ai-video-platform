@@ -1,5 +1,5 @@
 import type { WatchVideoDTO } from '@reelstack/shared'
-import { BellIcon, CheckIcon, ClockIcon, EyeOffIcon, GlobeIcon, LinkIcon, LockIcon, Share2Icon } from 'lucide-react'
+import { BellIcon, CheckIcon, ClockIcon, EyeOffIcon, GlobeIcon, HeartIcon, LinkIcon, LockIcon, Share2Icon } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -17,6 +17,7 @@ import HlsPlayer from '@/components/watch/HlsPlayer'
 import { useLibrary } from '@/hooks/use-library'
 import { useRequest } from '@/hooks/use-request'
 import { formatDuration, formatViews } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { timeAgo } from '@/lib/userAgent'
 
 import NotFound from './NotFound'
@@ -72,13 +73,13 @@ function Loaded({ id }: { id: string }) {
 
   // History: record once playback starts, then every few seconds.
   const lastRecorded = useRef(-Infinity)
-  const { recordView: remember } = lib
+  const { recordProgress } = lib
   const onTime = (t: number) => {
     time.current = t
     beacon(t)
     if (video && Math.abs(t - lastRecorded.current) >= HISTORY_EVERY_SEC) {
       lastRecorded.current = t
-      remember(video.id, t / video.durationSec)
+      recordProgress(video.id, t)
     }
   }
 
@@ -108,6 +109,9 @@ function Loaded({ id }: { id: string }) {
   const Icon = VISIBILITY[video.visibility]
   const saved = lib.has('watchLater', video.id)
   const subscribed = lib.has('subscriptions', video.channel.id)
+  // Until the library loads, trust what the watch response said.
+  const liked = lib.state.loaded ? lib.has('liked', video.id) : video.liked
+  const likes = Math.max(0, video.likes + Number(liked) - Number(video.liked))
   const toggle = (list: 'watchLater' | 'subscriptions', target: string, on: string, off: string) => {
     const now = lib.toggle(list, target)
     if (now !== null) toast.success(now ? on : off)
@@ -131,7 +135,7 @@ function Loaded({ id }: { id: string }) {
             <AlertDescription>Removed by a moderator: {video.removedReason}. Only the owner and moderators can see it.</AlertDescription>
           </Alert>
         )}
-        <HlsPlayer video={video} startAt={Number(params.get('t')) || 0} onTime={onTime} onExpired={reload} renewError={error} />
+        <HlsPlayer video={video} startAt={Number(params.get('t')) || video.resumeAtSec || 0} onTime={onTime} onExpired={reload} renewError={error} />
         <h1 className="font-display text-2xl leading-tight font-bold tracking-tight text-balance break-words sm:text-3xl">{video.title}</h1>
         <div className="flex flex-wrap items-center gap-3">
           {video.channel.id ? (
@@ -157,6 +161,10 @@ function Loaded({ id }: { id: string }) {
             </Button>
           )}
           <div className="flex w-full gap-2 overflow-x-auto sm:ml-auto sm:w-auto">
+            <Button variant="secondary" className="rounded-full tabular-nums" aria-pressed={liked} aria-label={liked ? 'Unlike' : 'Like'} onClick={() => lib.toggle('liked', video.id)}>
+              <HeartIcon className={cn(liked && 'fill-current text-brand')} />
+              {likes.toLocaleString()}
+            </Button>
             <Button variant="secondary" className="rounded-full" aria-pressed={saved} onClick={() => toggle('watchLater', video.id, 'Saved to Watch later', 'Removed from Watch later')}>
               {saved ? <CheckIcon /> : <ClockIcon />}
               {saved ? 'Saved' : 'Save'}

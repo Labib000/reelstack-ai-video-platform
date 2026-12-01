@@ -1,6 +1,6 @@
 import { CATEGORIES, type Category, type ChannelDTO, type VideoSummaryDTO } from '@reelstack/shared'
 
-import { fetchByIds, fetchChannelVideos, fetchFeed, fetchPopular } from '@/api/catalog'
+import { fetchFeed, fetchPopular } from '@/api/catalog'
 
 /**
  * Shared lookups used by several pages. Pages that need one call use
@@ -11,15 +11,6 @@ export { CATEGORIES }
 export type { Category }
 
 export const isCategory = (value: string | null | undefined): value is Category => (CATEGORIES as readonly string[]).includes(value ?? '')
-
-/** Summaries in the order of `ids`, skipping ones that are gone or private (History, Saved, Liked). */
-export const getVideosByIds = (ids: string[]) => fetchByIds(ids)
-
-/** Newest videos from the given channels (until Phase 4b gives the server a subscriptions feed). */
-export async function getSubscriptionFeed(channelIds: string[], perChannel = 8): Promise<VideoSummaryDTO[]> {
-  const pages = await Promise.all(channelIds.slice(0, 30).map((id) => fetchChannelVideos(id, null, undefined, perChannel).catch(() => ({ items: [] }))))
-  return pages.flatMap((p) => p.items).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-}
 
 /** Channels to suggest: the people behind popular and recent videos. */
 export async function listChannels(): Promise<ChannelDTO[]> {

@@ -1,9 +1,32 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 
+import { apiError } from '@/api/http'
+import * as libraryApi from '@/api/library'
 import { useAuth } from '@/auth/context'
-import { EMPTY_LIBRARY, type LibraryList, library } from '@/data/library'
+import { EMPTY_LIBRARY, type LibraryList, createLibraryStore } from '@/data/library'
+
+const ADD = { liked: libraryApi.likeVideo, watchLater: libraryApi.saveForLater, subscriptions: libraryApi.subscribe }
+const REMOVE = { liked: libraryApi.unlikeVideo, watchLater: libraryApi.unsaveForLater, subscriptions: libraryApi.unsubscribe }
+
+export const library = createLibraryStore(
+  {
+    summary: libraryApi.fetchLibrary,
+    add: (list, id) => ADD[list](id),
+    remove: (list, id) => REMOVE[list](id),
+    progress: libraryApi.recordProgress,
+    removeHistory: libraryApi.removeFromHistory,
+    clearHistory: libraryApi.clearHistory,
+    pauseHistory: libraryApi.pauseHistory,
+  },
+  (error) => toast.error(apiError(error).message),
+)
+
+// Coming back to the tab picks up changes made on another device or tab.
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void library.refresh())
+}
 
 const PROMPTS: Record<LibraryList, string> = {
   watchLater: 'Log in to save videos for later',
@@ -20,7 +43,9 @@ export function useLibrary() {
   const uid = user?.id ?? null
   const navigate = useNavigate()
   const location = useLocation()
-  const state = useSyncExternalStore(library.subscribe, () => (uid ? library.get(uid) : EMPTY_LIBRARY))
+
+  useEffect(() => library.setUser(uid), [uid])
+  const state = useSyncExternalStore(library.subscribe, () => (uid ? library.get() : EMPTY_LIBRARY))
 
   const promptLogin = useCallback(
     (message: string) =>
@@ -36,6 +61,7 @@ export function useLibrary() {
   return useMemo(
     () => ({
       signedIn: uid !== null,
+      uid,
       state,
       has: (list: LibraryList, id: string) => state[list].includes(id),
       toggle(list: LibraryList, id: string): boolean | null {
@@ -43,12 +69,12 @@ export function useLibrary() {
           promptLogin(PROMPTS[list])
           return null
         }
-        return library.toggle(uid, list, id)
+        return library.toggle(list, id)
       },
-      recordView: (id: string, progress: number) => uid && library.recordView(uid, id, progress),
-      removeFromHistory: (id: string) => uid && library.removeFromHistory(uid, id),
-      clearHistory: () => uid && library.clearHistory(uid),
-      setHistoryPaused: (paused: boolean) => uid && library.setHistoryPaused(uid, paused),
+      recordProgress: (id: string, seconds: number) => uid && library.recordProgress(id, seconds),
+      removeFromHistory: (id: string) => uid && library.removeFromHistory(id),
+      clearHistory: () => uid && library.clearHistory(),
+      setHistoryPaused: (paused: boolean) => uid && library.setHistoryPaused(paused),
     }),
     [uid, state, promptLogin],
   )

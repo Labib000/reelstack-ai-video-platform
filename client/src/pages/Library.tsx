@@ -1,7 +1,9 @@
 import { ClockIcon, HeartIcon, HistoryIcon } from 'lucide-react'
+import type { VideoSummaryDTO } from '@reelstack/shared'
 import { useEffect, useMemo } from 'react'
 import { useLocation } from 'react-router-dom'
 
+import { fetchHistory, fetchLiked, fetchWatchLater } from '@/api/library'
 import { useAuth } from '@/auth/context'
 import EmptyState from '@/components/EmptyState'
 import MyVideos from '@/components/videos/MyVideos'
@@ -9,24 +11,32 @@ import Shelf, { ShelfItem } from '@/components/media/Shelf'
 import VideoCard from '@/components/media/VideoCard'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { useLibrary } from '@/hooks/use-library'
-import { useVideos } from '@/hooks/use-videos'
+import { useRequest } from '@/hooks/use-request'
+
+const SHELF = 12
 
 /** "You": a summary of everything personal, each section linking to its full page. */
 export default function Library() {
   const { user } = useAuth()
   const lib = useLibrary()
   const { hash } = useLocation()
-  const history = lib.state.history.slice(0, 12)
-  const historyVideos = useVideos(history.map((h) => h.id))
-  const later = useVideos(lib.state.watchLater)
-  const liked = useVideos(lib.state.liked)
-  const progressOf = useMemo(() => new Map(history.map((h) => [h.id, h.progress])), [history])
+  const { uid, has, state } = lib
+  const history = useRequest(`lib-history:${uid}:${state.historyVersion}`, (signal) => fetchHistory({ limit: SHELF }, signal))
+  const laterPage = useRequest(`lib-later:${uid}`, (signal) => fetchWatchLater({ limit: SHELF }, signal))
+  const likedPage = useRequest(`lib-liked:${uid}`, (signal) => fetchLiked({ limit: SHELF }, signal))
+  const progressOf = useMemo(() => new Map(history.data?.items.map((h) => [h.video.id, h.video.durationSec ? h.progressSec / h.video.durationSec : 0])), [history.data])
+  // Unsaving or unliking anywhere drops the card here at once.
+  const keep = (list: 'watchLater' | 'liked', page: typeof laterPage) =>
+    page.data ? page.data.items.filter((i) => !state.loaded || has(list, i.video.id)).map((i) => i.video) : page.error ? [] : null
+  const historyVideos = history.data ? history.data.items.map((h) => h.video) : history.error ? [] : null
+  const later = keep('watchLater', laterPage)
+  const liked = keep('liked', likedPage)
 
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }, [hash])
 
-  const shelf = (title: string, href: string, icon: typeof HistoryIcon, videos: typeof later, empty: string, withProgress = false) => (
+  const shelf = (title: string, href: string, icon: typeof HistoryIcon, videos: VideoSummaryDTO[] | null, empty: string, withProgress = false) => (
     <Shelf title={title} href={href} loading={videos === null}>
       {videos?.length === 0 ? (
         <li className="w-full">
@@ -55,7 +65,7 @@ export default function Library() {
             <h1 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">{user.name}</h1>
             <p className="text-sm text-muted-foreground">
               {user.username && <span className="font-medium text-foreground">@{user.username} · </span>}
-              {lib.state.history.length} watched · {lib.state.watchLater.length} saved · {lib.state.liked.length} liked · {lib.state.subscriptions.length} subscriptions
+              {state.counts.history} watched · {state.counts.watchLater} saved · {state.counts.liked} liked · {state.counts.subscriptions} subscriptions
             </p>
           </div>
         </header>

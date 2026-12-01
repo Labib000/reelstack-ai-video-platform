@@ -22,7 +22,4 @@ export const fetchSearch = (q: string, page = 1, signal?: AbortSignal) => api.ge
 
 export const fetchRelated = (id: string, signal?: AbortSignal) => api.get<Items>(`/videos/${id}/related`, { signal }).then((r) => r.data.items)
 
-export const fetchByIds = (ids: string[], signal?: AbortSignal) =>
-  ids.length === 0 ? Promise.resolve([]) : api.get<Items>('/lookup', { params: { ids: ids.slice(0, 100).join(',') }, signal }).then((r) => r.data.items)
-
 export const recordView = (id: string, token: string) => api.post<{ counted: boolean }>(`/videos/${id}/view`, { token }).then((r) => r.data.counted)

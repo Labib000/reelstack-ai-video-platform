@@ -179,6 +179,10 @@ export interface WatchVideoDTO {
     removedReason: string | null;
     /** HLS master playlist, with a playback token for this video only. */
     playbackUrl: string;
+    /** Signed in, with this video in history and not finished: where to pick up. */
+    resumeAtSec: number | null;
+    /** Whether the viewer had liked it when this was sent (`likes` includes theirs). */
+    liked: boolean;
 }
 
 /** POST /api/videos response: where and how to send the file. */
@@ -224,6 +228,8 @@ export interface ChannelPageDTO {
     subscriberCount: number;
     joinedAt: string;
     isOwner: boolean;
+    /** Whether the signed-in viewer subscribes (false when signed out). */
+    subscribed: boolean;
 }
 
 export const FEED_PAGE_MAX = 48;

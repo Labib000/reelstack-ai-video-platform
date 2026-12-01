@@ -20,6 +20,7 @@ import { Types } from 'mongoose';
 
 import { loadConfig } from '../config.js';
 import { connectMongo, disconnectMongo } from '../db.js';
+import { deleteVideoSocial } from '../lib/cascade.js';
 import { createLogger } from '../lib/logger.js';
 import { BullJobs } from '../lib/queue.js';
 import { S3Storage } from '../lib/storage.js';
@@ -114,7 +115,7 @@ try {
 
     const old = await Video.find({ owner: { $in: (await User.find({ email: DEMO_DOMAIN }, '_id').lean()).map((u) => u._id) }, originalName: SEED_NAME }).lean();
     for (const v of old) {
-        await Promise.all([storage.deletePrefix(`uploads/${v._id}/`), storage.deletePrefix(`hls/${v._id}/`)]);
+        await Promise.all([storage.deletePrefix(`uploads/${v._id}/`), storage.deletePrefix(`hls/${v._id}/`), deleteVideoSocial(v._id)]);
     }
     await Video.deleteMany({ _id: { $in: old.map((v) => v._id) } });
     if (old.length) console.log(`Removed ${old.length} videos from the last seed.`);

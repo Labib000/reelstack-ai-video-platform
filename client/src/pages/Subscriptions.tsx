@@ -1,14 +1,18 @@
-import type { ChannelDTO, VideoSummaryDTO } from '@reelstack/shared'
+import type { ChannelDTO } from '@reelstack/shared'
 import { TvIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
+import { fetchSubscriptionFeed, fetchSubscriptions } from '@/api/library'
 import EmptyState from '@/components/EmptyState'
+import LoadMore from '@/components/media/LoadMore'
 import VideoGrid from '@/components/media/VideoGrid'
 import { posterBackground } from '@/components/media/poster-palette'
 import { Button } from '@/components/ui/button'
-import { getSubscriptionFeed, listChannels } from '@/data'
+import { listChannels } from '@/data'
+import { useCursorList } from '@/hooks/use-cursor-list'
 import { useLibrary } from '@/hooks/use-library'
+import { useRequest } from '@/hooks/use-request'
 
 function ChannelChip({ channel, subscribed, onToggle }: { channel: ChannelDTO; subscribed?: boolean; onToggle?: () => void }) {
   return (
@@ -31,23 +35,18 @@ function ChannelChip({ channel, subscribed, onToggle }: { channel: ChannelDTO; s
 export default function Subscriptions() {
   const lib = useLibrary()
   const [channels, setChannels] = useState<ChannelDTO[]>([])
-  const [feed, setFeed] = useState<VideoSummaryDTO[] | null>(null)
-  const subsKey = lib.state.subscriptions.join(',')
+  const { uid, has, state } = lib
+  // Both reload when the user follows or unfollows someone.
+  const key = `${uid}:${state.subscriptions.length}`
+  const following = useRequest(`subs:${key}`, (signal) => fetchSubscriptions({ limit: 48 }, signal))
+  const feed = useCursorList(`subs-feed:${key}`, (cursor, signal) => fetchSubscriptionFeed({ cursor }, signal))
 
   useEffect(() => {
     void listChannels().then(setChannels)
   }, [])
 
-  useEffect(() => {
-    let cancelled = false
-    void getSubscriptionFeed(subsKey ? subsKey.split(',') : []).then((v) => !cancelled && setFeed(v))
-    return () => {
-      cancelled = true
-    }
-  }, [subsKey])
-
-  const subscribed = channels.filter((c) => lib.state.subscriptions.includes(c.id))
-  const others = channels.filter((c) => !lib.state.subscriptions.includes(c.id))
+  const subscribed = useMemo(() => following.data?.items.map((s) => s.channel).filter((c) => !state.loaded || has('subscriptions', c.id)) ?? [], [following.data, state.loaded, has])
+  const others = channels.filter((c) => c.id !== uid && !has('subscriptions', c.id))
 
   return (
     <div className="space-y-8">
@@ -60,14 +59,15 @@ export default function Subscriptions() {
         </div>
       )}
 
-      {subscribed.length === 0 ? (
+      {following.data && subscribed.length === 0 ? (
         <EmptyState icon={TvIcon} title="No subscriptions yet">
           Subscribe to channels and their newest videos land here.
         </EmptyState>
       ) : (
         <section>
           <h2 className="mb-4 font-display text-xl font-semibold">Latest</h2>
-          <VideoGrid videos={feed} />
+          <VideoGrid videos={feed.items} />
+          <LoadMore list={feed} />
         </section>
       )}
 

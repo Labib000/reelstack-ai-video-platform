@@ -7,6 +7,7 @@ import {
     type ChannelPageDTO,
     type CursorPage,
     type Interest,
+    LIBRARY_IDS_MAX,
     SEARCH_PAGE_SIZE,
     type SearchResultsDTO,
     type VideoSummaryDTO,
@@ -29,6 +30,7 @@ import type { ViewCounter } from '../lib/views.js';
 import { perIpLimiter } from '../middleware/rateLimits.js';
 import { optionalAuth, requireAuth } from '../middleware/requireAuth.js';
 import { fieldErrors, parseOr422, sendValidationErrors } from '../middleware/validate.js';
+import { Subscription } from '../models/Subscription.js';
 import { User } from '../models/User.js';
 import { LISTABLE, Video, type VideoFields, toChannelDTO, toSummaryDTOs } from '../models/Video.js';
 import { canWatch } from './playback.js';
@@ -101,6 +103,23 @@ export function createCatalogRouter(config: Config, storage: Storage, views: Vie
         await sendPage(res, await Video.find(filter).sort(NEWEST).limit(q.limit + 1).lean(), q.limit);
     });
 
+    /** Newest from the channels the user subscribes to. */
+    router.get('/feed/subscriptions', requireAuth(config), async (req, res) => {
+        const q = parseQuery(cursorQuerySchema, req, res);
+        if (!q) return;
+        const subs = await Subscription.find({ subscriber: new Types.ObjectId(req.user!.id) })
+            .sort({ createdAt: -1 })
+            .limit(LIBRARY_IDS_MAX)
+            .select('channel')
+            .lean();
+        if (subs.length === 0) {
+            const empty: CursorPage<VideoSummaryDTO> = { items: [], nextCursor: null };
+            return void res.json(empty);
+        }
+        const filter = { ...LISTABLE, owner: { $in: subs.map((s) => s.channel) }, ...afterCursor(decodeCursor(q.cursor)) };
+        await sendPage(res, await Video.find(filter).sort(NEWEST).limit(q.limit + 1).lean(), q.limit);
+    });
+
     /** A suspended channel is hidden from everyone but its owner and staff. */
     async function channelFor(req: Request, res: Response) {
         const { id } = req.params as { id: string };
@@ -127,6 +146,7 @@ export function createCatalogRouter(config: Config, storage: Storage, views: Vie
             subscriberCount: user.subscriberCount ?? 0,
             joinedAt: user.createdAt.toISOString(),
             isOwner,
+            subscribed: !!req.user && !isOwner && (await Subscription.exists({ subscriber: req.user.id, channel: user._id })) !== null,
         };
         res.json(body);
     });
@@ -176,19 +196,6 @@ export function createCatalogRouter(config: Config, storage: Storage, views: Vie
                       .lean()
                 : [];
         res.json({ items: await toSummaryDTOs([...same, ...rest], storage) });
-    });
-
-    /**
-     * Cards for a list of ids, in that order, skipping any the viewer can't
-     * watch. History, Watch later and Liked use it while those lists still
-     * live in the browser (Phase 4b moves them to the server).
-     */
-    router.get('/lookup', viewer, async (req, res) => {
-        const raw = typeof req.query.ids === 'string' ? req.query.ids.split(',') : [];
-        const wanted = [...new Set(raw.filter((id) => isValidObjectId(id)))].slice(0, 100);
-        const rows = wanted.length ? await Video.find({ _id: { $in: wanted }, status: 'ready' }).lean() : [];
-        const byId = new Map(rows.filter((v) => canWatch(v, req.user ?? null)).map((v) => [v._id.toString(), v]));
-        res.json({ items: await toSummaryDTOs(wanted.flatMap((id) => byId.get(id) ?? []), storage) });
     });
 
     /**

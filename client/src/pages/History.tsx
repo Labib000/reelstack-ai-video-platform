@@ -1,14 +1,17 @@
 import { HistoryIcon, PauseIcon, PlayIcon, SearchIcon, Trash2Icon } from 'lucide-react'
 import { AnimatePresence } from 'motion/react'
+import type { HistoryItemDTO } from '@reelstack/shared'
 import { useMemo, useState } from 'react'
 
+import { fetchHistory } from '@/api/library'
 import EmptyState from '@/components/EmptyState'
+import LoadMore from '@/components/media/LoadMore'
 import VideoListItem, { VideoListItemSkeleton } from '@/components/media/VideoListItem'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useCursorList } from '@/hooks/use-cursor-list'
 import { useLibrary } from '@/hooks/use-library'
-import { useVideos } from '@/hooks/use-videos'
 
 function dayLabel(iso: string, now = new Date()): string {
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
@@ -21,29 +24,35 @@ function dayLabel(iso: string, now = new Date()): string {
 
 export default function History() {
   const lib = useLibrary()
-  const { history, historyPaused } = lib.state
-  const videos = useVideos(history.map((h) => h.id))
+  const { historyPaused, historyVersion } = lib.state
+  const list = useCursorList(`history:${lib.uid}:${historyVersion}`, (cursor, signal) => fetchHistory({ cursor }, signal))
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set())
   const [filter, setFilter] = useState('')
+  const history = useMemo(() => (list.items ?? []).filter((h) => !removed.has(h.video.id)), [list.items, removed])
 
+  /** Filters what's loaded so far (the search box doesn't ask the server). */
   const groups = useMemo(() => {
-    const byId = new Map(videos?.map((v) => [v.id, v]))
     const f = filter.trim().toLowerCase()
-    const out = new Map<string, { entry: (typeof history)[number]; video: NonNullable<ReturnType<typeof byId.get>> }[]>()
+    const out = new Map<string, HistoryItemDTO[]>()
     for (const entry of history) {
-      const video = byId.get(entry.id)
-      if (!video || (f && !`${video.title} ${video.channel.name}`.toLowerCase().includes(f))) continue
+      if (f && !`${entry.video.title} ${entry.video.channel.name}`.toLowerCase().includes(f)) continue
       const label = dayLabel(entry.watchedAt)
-      out.set(label, [...(out.get(label) ?? []), { entry, video }])
+      out.set(label, [...(out.get(label) ?? []), entry])
     }
     return [...out]
-  }, [history, videos, filter])
+  }, [history, filter])
+
+  const remove = (id: string) => {
+    setRemoved((r) => new Set(r).add(id))
+    lib.removeFromHistory(id)
+  }
 
   return (
     <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-[minmax(0,1fr)_280px]">
       <div className="min-w-0">
         <h1 className="mb-6 font-display text-4xl font-bold tracking-tight">Watch history</h1>
         {historyPaused && <p className="mb-6 rounded-xl bg-muted px-4 py-3 text-sm">History is paused. Videos you watch now won't be added.</p>}
-        {videos === null ? (
+        {list.items === null ? (
           <ul>{Array.from({ length: 4 }, (_, i) => <VideoListItemSkeleton key={i} />)}</ul>
         ) : history.length === 0 ? (
           <EmptyState icon={HistoryIcon} title="Nothing here yet">
@@ -58,8 +67,14 @@ export default function History() {
                 <h2 className="mb-2 font-display text-lg font-semibold">{label}</h2>
                 <ul className="space-y-1">
                   <AnimatePresence initial={false}>
-                    {items.map(({ entry, video }) => (
-                      <VideoListItem key={video.id} video={video} progress={entry.progress} onRemove={() => lib.removeFromHistory(video.id)} removeLabel="Remove from history" />
+                    {items.map(({ video, progressSec }) => (
+                      <VideoListItem
+                        key={video.id}
+                        video={video}
+                        progress={video.durationSec ? Math.min(1, progressSec / video.durationSec) : 0}
+                        onRemove={() => remove(video.id)}
+                        removeLabel="Remove from history"
+                      />
                     ))}
                   </AnimatePresence>
                 </ul>
@@ -67,6 +82,7 @@ export default function History() {
             ))}
           </div>
         )}
+        <LoadMore list={list} />
       </div>
 
       <aside className="order-first space-y-3 lg:order-none lg:sticky lg:top-24 lg:self-start">

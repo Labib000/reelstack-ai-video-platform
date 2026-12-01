@@ -1,131 +1,145 @@
 /**
- * Per-user library: watch history, Watch later, likes and subscriptions.
- * Kept in localStorage until Phase 4 moves it to the API; components only
- * talk to it through hooks/use-library.ts, so that swap stays local.
+ * The signed-in user's library: which videos they liked or saved, which
+ * channels they follow, and whether history is paused. The lists themselves
+ * live on the server (/api/me); this keeps the ids so every Like, Save and
+ * Subscribe button can draw itself without a request, and applies changes
+ * optimistically, rolling back if the server says no.
  */
-
-export interface HistoryEntry {
-  id: string
-  watchedAt: string
-  /** 0–1 through the video. */
-  progress: number
-}
-
-export interface LibraryState {
-  history: HistoryEntry[]
-  historyPaused: boolean
-  watchLater: string[]
-  liked: string[]
-  subscriptions: string[]
-}
+import type { LibrarySummaryDTO } from '@reelstack/shared'
 
 export type LibraryList = 'watchLater' | 'liked' | 'subscriptions'
+type Counts = LibrarySummaryDTO['counts']
 
-const HISTORY_LIMIT = 200
+export interface LibraryState {
+  /** False until the first summary arrives for this user. */
+  loaded: boolean
+  liked: string[]
+  watchLater: string[]
+  subscriptions: string[]
+  historyPaused: boolean
+  counts: Counts
+  /** Goes up when history is cleared, so pages showing it reload. */
+  historyVersion: number
+}
 
 export const EMPTY_LIBRARY: LibraryState = Object.freeze({
-  history: [],
-  historyPaused: false,
-  watchLater: [],
+  loaded: false,
   liked: [],
+  watchLater: [],
   subscriptions: [],
+  historyPaused: false,
+  counts: { history: 0, liked: 0, watchLater: 0, subscriptions: 0 },
+  historyVersion: 0,
 }) as LibraryState
 
-/** Ids saved before Phase 4 point at the old sample catalogue; drop them. */
-const isRealId = (id: string) => /^[0-9a-f]{24}$/.test(id)
-
-function sanitize(s: LibraryState): LibraryState {
-  return {
-    ...s,
-    history: s.history.filter((h) => isRealId(h.id)),
-    watchLater: s.watchLater.filter(isRealId),
-    liked: s.liked.filter(isRealId),
-    subscriptions: s.subscriptions.filter(isRealId),
-  }
+export interface LibraryApi {
+  summary(): Promise<LibrarySummaryDTO>
+  add(list: LibraryList, id: string): Promise<unknown>
+  remove(list: LibraryList, id: string): Promise<unknown>
+  progress(id: string, seconds: number): Promise<unknown>
+  removeHistory(id: string): Promise<unknown>
+  clearHistory(): Promise<unknown>
+  pauseHistory(paused: boolean): Promise<unknown>
 }
 
-interface Storage {
-  getItem(key: string): string | null
-  setItem(key: string, value: string): void
-}
-
-export function createLibraryStore(storage: Storage | null, seed: () => LibraryState = () => EMPTY_LIBRARY) {
-  const cache = new Map<string, LibraryState>()
+export function createLibraryStore(api: LibraryApi, onError: (error: unknown) => void) {
+  let uid: string | null = null
+  let state: LibraryState = EMPTY_LIBRARY
+  /** Changes on every user switch; late answers for an earlier user are ignored. */
+  let generation = 0
   const listeners = new Set<() => void>()
-  const key = (uid: string) => `reelstack:library:${uid}`
+  /** One request at a time per button, so on → off → on reaches the server in order. */
+  const queues = new Map<string, Promise<unknown>>()
 
-  function get(uid: string): LibraryState {
-    const cached = cache.get(uid)
-    if (cached) return cached
-    let state: LibraryState | null = null
-    try {
-      const raw = storage?.getItem(key(uid))
-      if (raw) state = sanitize({ ...EMPTY_LIBRARY, ...(JSON.parse(raw) as Partial<LibraryState>) })
-    } catch {
-      // Unreadable or blocked storage: start fresh.
-    }
-    state ??= seed()
-    cache.set(uid, state)
-    return state
-  }
-
-  function set(uid: string, update: (s: LibraryState) => LibraryState) {
-    const next = update(get(uid))
-    cache.set(uid, next)
-    try {
-      storage?.setItem(key(uid), JSON.stringify(next))
-    } catch {
-      // Storage full or blocked: keep the in-memory copy.
-    }
+  function set(next: LibraryState) {
+    state = next
     listeners.forEach((l) => l())
   }
 
+  function enqueue(key: string, send: () => Promise<unknown>): Promise<unknown> {
+    const run = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(send)
+    queues.set(key, run)
+    void run.finally(() => queues.get(key) === run && queues.delete(key)).catch(() => {})
+    return run
+  }
+
+  /** Sends a change already shown; undoes it (and reports why) if it fails. */
+  function sync(key: string, send: () => Promise<unknown>, undo: () => void) {
+    const gen = generation
+    enqueue(key, send).catch((error: unknown) => {
+      if (gen !== generation) return
+      undo()
+      onError(error)
+    })
+  }
+
+  function withMember(s: LibraryState, list: LibraryList, id: string, on: boolean): LibraryState {
+    const was = s[list].includes(id)
+    if (was === on) return s
+    const ids = on ? [id, ...s[list]] : s[list].filter((x) => x !== id)
+    return { ...s, [list]: ids, counts: { ...s.counts, [list]: Math.max(0, s.counts[list] + (on ? 1 : -1)) } }
+  }
+
+  async function refresh() {
+    if (!uid) return
+    const gen = generation
+    try {
+      const summary = await api.summary()
+      if (gen === generation) set({ ...state, ...summary, loaded: true })
+    } catch {
+      // Keep what's shown; the next focus or navigation tries again.
+    }
+  }
+
   return {
-    get,
+    get: () => state,
     subscribe(listener: () => void) {
       listeners.add(listener)
-      return () => listeners.delete(listener)
+      return () => {
+        listeners.delete(listener)
+      }
     },
-    /** Another tab changed storage: drop the cache and re-read. */
-    invalidate() {
-      cache.clear()
-      listeners.forEach((l) => l())
+    /** Switch to this user (null when signed out) and load their library. */
+    setUser(next: string | null) {
+      if (next === uid) return
+      uid = next
+      generation += 1
+      queues.clear()
+      set(EMPTY_LIBRARY)
+      void refresh()
     },
-    recordView(uid: string, id: string, progress: number, now = new Date()) {
-      set(uid, (s) =>
-        s.historyPaused
-          ? s
-          : {
-              ...s,
-              history: [
-                { id, progress: Math.min(1, Math.max(0, progress)), watchedAt: now.toISOString() },
-                ...s.history.filter((h) => h.id !== id),
-              ].slice(0, HISTORY_LIMIT),
-            },
+    refresh,
+    /** Adds or removes; returns the new membership straight away. */
+    toggle(list: LibraryList, id: string): boolean {
+      const on = !state[list].includes(id)
+      set(withMember(state, list, id, on))
+      sync(
+        `${list}:${id}`,
+        () => (on ? api.add(list, id) : api.remove(list, id)),
+        () => set(withMember(state, list, id, !on)),
       )
+      return on
     },
-    removeFromHistory(uid: string, id: string) {
-      set(uid, (s) => ({ ...s, history: s.history.filter((h) => h.id !== id) }))
+    /** Where the player is; quietly dropped while history is paused or on failure. */
+    recordProgress(id: string, seconds: number) {
+      if (!uid || state.historyPaused) return
+      void enqueue(`history:${id}`, () => api.progress(id, seconds)).catch(() => {})
     },
-    clearHistory(uid: string) {
-      set(uid, (s) => ({ ...s, history: [] }))
+    removeFromHistory(id: string) {
+      const before = state.counts.history
+      set({ ...state, counts: { ...state.counts, history: Math.max(0, before - 1) } })
+      sync(`history:${id}`, () => api.removeHistory(id), () => set({ ...state, counts: { ...state.counts, history: before } }))
     },
-    setHistoryPaused(uid: string, paused: boolean) {
-      set(uid, (s) => ({ ...s, historyPaused: paused }))
+    clearHistory() {
+      const before = state.counts.history
+      set({ ...state, counts: { ...state.counts, history: 0 }, historyVersion: state.historyVersion + 1 })
+      sync('history', () => api.clearHistory(), () => set({ ...state, counts: { ...state.counts, history: before }, historyVersion: state.historyVersion + 1 }))
     },
-    /** Adds to the front of the list, or removes if already there. Returns the new membership. */
-    toggle(uid: string, list: LibraryList, id: string): boolean {
-      const had = get(uid)[list].includes(id)
-      set(uid, (s) => ({ ...s, [list]: had ? s[list].filter((x) => x !== id) : [id, ...s[list]] }))
-      return !had
+    setHistoryPaused(paused: boolean) {
+      set({ ...state, historyPaused: paused })
+      sync('history-paused', () => api.pauseHistory(paused), () => set({ ...state, historyPaused: !paused }))
     },
   }
 }
 
-export const library = createLibraryStore(typeof window === 'undefined' ? null : window.localStorage)
-
-if (typeof window !== 'undefined') {
-  window.addEventListener('storage', (e) => {
-    if (e.key?.startsWith('reelstack:library:')) library.invalidate()
-  })
-}
+export type LibraryStore = ReturnType<typeof createLibraryStore>

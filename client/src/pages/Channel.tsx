@@ -23,7 +23,9 @@ export default function Channel() {
   const videos = useCursorList(`channel-videos:${id}`, (cursor, signal) => fetchChannelVideos(id, cursor, signal))
 
   if (!data && error) return error === 'Channel not found.' ? <NotFound /> : <p className="py-10 text-center text-destructive-foreground">{error}</p>
-  const subscribed = lib.has('subscriptions', id)
+  // Until the library loads, trust the channel response; the count moves with the button.
+  const subscribed = lib.state.loaded ? lib.has('subscriptions', id) : (data?.subscribed ?? false)
+  const subscribers = data ? Math.max(0, data.subscriberCount + Number(subscribed) - Number(data.subscribed)) : 0
 
   return (
     <div className="space-y-10">
@@ -38,7 +40,7 @@ export default function Channel() {
             {data ? <h1 className="truncate font-display text-2xl font-bold tracking-tight sm:text-3xl">{data.channel.name}</h1> : <Skeleton className="h-8 w-48" />}
             {data && (
               <p className="text-sm text-muted-foreground">
-                {[data.channel.handle, plural(data.videoCount, 'video'), plural(data.subscriberCount, 'subscriber')].filter(Boolean).join(' · ')}
+                {[data.channel.handle, plural(data.videoCount, 'video'), plural(subscribers, 'subscriber')].filter(Boolean).join(' · ')}
               </p>
             )}
           </div>

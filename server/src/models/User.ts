@@ -49,6 +49,8 @@ const userSchema = new Schema(
         lastLoginAt: { type: Date, default: null },
         /** Denormalised count of Subscription rows for this channel. */
         subscriberCount: { type: Number, default: 0 },
+        /** While set, watching adds nothing to history (existing entries stay). */
+        historyPaused: { type: Boolean, default: false },
     },
     { timestamps: true, versionKey: false },
 );

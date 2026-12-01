@@ -96,7 +96,7 @@ A long-form video platform built with the MERN stack and TypeScript. It has adap
 - **Account suspension that takes effect immediately:** login, token refresh and every authenticated request refuse a suspended account, and all its sessions are revoked.
 - **Health endpoint** reporting MongoDB and Redis status.
 
-> Everything you browse is real data from the API. Still in the browser until Phase 4b: likes, Watch later, history and subscriptions. The admin Reports queue is demo data until comments arrive (Phase 4c). Ask, transcripts and chapters return in Phase 5.
+> Everything you browse is real data from the API, including likes, Watch later, history and subscriptions, which are stored per account and follow you across devices. The admin Reports queue is demo data until comments arrive (Phase 4c). Ask, transcripts and chapters return in Phase 5.
 
 ### In progress / planned
 - **Groq Whisper** transcription, then embeddings, then **RAG with timestamp citations**
@@ -405,7 +405,15 @@ All routes are under `/api`. Errors use one shape, `{ message, errors? }`; valid
 | `GET` | `/channels/:id` · `/channels/:id/videos?cursor=` | optional Bearer | Channel header and its videos |
 | `GET` | `/search?q=&page=` | optional Bearer | Text search, 20 per page, 5 pages max. 120 per minute per IP |
 | `GET` | `/videos/:id/related` | optional Bearer | Up next: same category first |
-| `GET` | `/lookup?ids=` | optional Bearer | Cards for up to 100 ids, in order, skipping what the viewer can't watch |
+| `GET` | `/feed/subscriptions?cursor=` | Bearer | Newest listable videos from followed channels |
+| `GET` | `/me/library` | Bearer | Liked, saved and followed ids (newest 1,000 each), history paused, counts |
+| `PUT` / `DELETE` | `/me/likes/:videoId` | Bearer | Like / unlike; returns the new count. Idempotent |
+| `PUT` / `DELETE` | `/me/watch-later/:videoId` | Bearer | Save / unsave |
+| `PUT` / `DELETE` | `/me/subscriptions/:channelId` | Bearer | Follow / unfollow; returns the subscriber count |
+| `PUT` | `/me/history/:videoId` | Bearer | Record playback position (ignored while history is paused) |
+| `DELETE` | `/me/history/:videoId` · `/me/history` | Bearer | Remove one entry / clear history |
+| `PUT` | `/me/history/paused` | Bearer | Pause or resume history |
+| `GET` | `/me/likes` · `/me/watch-later` · `/me/history` · `/me/subscriptions` | Bearer | The lists, newest first, cursor-paginated |
 | `POST` | `/videos/:id/view` | playback token in body | Count a view (once per viewer per 30 min) |
 | `GET` | `/playback/:id/master.m3u8` · `/:height.m3u8` | `?token=` | HLS playlists; media URLs are signed |
 | `GET` | `/admin/videos?q=&status=&page=` | Bearer + `moderation:view` | Every upload, with owner |
@@ -427,13 +435,13 @@ Username availability is public on purpose (handles are public). There is delibe
 ```
 reelstack/
 ├── shared/                 @reelstack/shared: zod schemas, DTOs, permissions
-│   └── src/  auth.ts · permissions.ts · video.ts · health.ts · errors.ts
+│   └── src/  auth.ts · permissions.ts · video.ts · library.ts · health.ts · errors.ts
 ├── server/                 Express API
 │   ├── src/
 │   │   ├── auth/           tokens, refresh rotation, cookies, argon2
 │   │   ├── middleware/     requireAuth, requirePermission, CSRF, rate limits, validation
-│   │   ├── models/         User, RefreshToken, RateLimit, AuditLog, Video
-│   │   ├── routes/         auth, admin, videos, playback, health
+│   │   ├── models/         User, RefreshToken, RateLimit, AuditLog, Video, Like, WatchLater, WatchHistory, Subscription
+│   │   ├── routes/         auth, admin, videos, playback, catalog, library, health
 │   │   ├── lib/            logger (pino), redis, rate-limit store, storage (S3), queue (BullMQ)
 │   │   ├── media/          probe, ladder, ffmpeg, transcode
 │   │   ├── worker.ts       the BullMQ worker process

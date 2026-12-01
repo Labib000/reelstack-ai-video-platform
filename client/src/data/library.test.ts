@@ -1,75 +1,135 @@
-import { describe, expect, it } from 'vitest'
+import type { LibrarySummaryDTO } from '@reelstack/shared'
+import { describe, expect, it, vi } from 'vitest'
 
-import { createLibraryStore } from './library'
+import { type LibraryApi, createLibraryStore } from './library'
 
-function memoryStorage() {
-  const data = new Map<string, string>()
-  return { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), data }
+const summary = (over: Partial<LibrarySummaryDTO> = {}): LibrarySummaryDTO => ({
+  liked: [],
+  watchLater: ['v1'],
+  subscriptions: [],
+  historyPaused: false,
+  counts: { history: 2, liked: 0, watchLater: 1, subscriptions: 0 },
+  ...over,
+})
+
+/** Lets the test decide when (and how) each request finishes. */
+function deferred() {
+  let resolve!: () => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
 }
 
+function setup(over: Partial<LibraryApi> = {}) {
+  const api: LibraryApi = {
+    summary: vi.fn(async () => summary()),
+    add: vi.fn(async () => {}),
+    remove: vi.fn(async () => {}),
+    progress: vi.fn(async () => {}),
+    removeHistory: vi.fn(async () => {}),
+    clearHistory: vi.fn(async () => {}),
+    pauseHistory: vi.fn(async () => {}),
+    ...over,
+  }
+  const onError = vi.fn()
+  const store = createLibraryStore(api, onError)
+  return { api, onError, store }
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0))
+
 describe('library store', () => {
-  it('keeps the most recent view first, once per video', () => {
-    const store = createLibraryStore(memoryStorage())
-    store.recordView('u1', 'a', 0.1, new Date('2026-01-01'))
-    store.recordView('u1', 'b', 0.2, new Date('2026-01-02'))
-    store.recordView('u1', 'a', 0.5, new Date('2026-01-03'))
-    expect(store.get('u1').history.map((h) => [h.id, h.progress])).toEqual([
-      ['a', 0.5],
-      ['b', 0.2],
-    ])
+  it('loads the summary for the signed-in user and resets on sign-out', async () => {
+    const { store } = setup()
+    store.setUser('u1')
+    expect(store.get().loaded).toBe(false)
+    await flush()
+    expect(store.get()).toMatchObject({ loaded: true, watchLater: ['v1'] })
+    store.setUser(null)
+    expect(store.get()).toMatchObject({ loaded: false, watchLater: [] })
   })
 
-  it('records nothing while history is paused', () => {
-    const store = createLibraryStore(memoryStorage())
-    store.setHistoryPaused('u1', true)
-    store.recordView('u1', 'a', 0.3)
-    expect(store.get('u1').history).toEqual([])
+  it('toggles optimistically and keeps counts in step', async () => {
+    const { store, api } = setup()
+    store.setUser('u1')
+    await flush()
+    expect(store.toggle('liked', 'v2')).toBe(true)
+    expect(store.get()).toMatchObject({ liked: ['v2'], counts: { liked: 1 } })
+    expect(store.toggle('watchLater', 'v1')).toBe(false)
+    expect(store.get()).toMatchObject({ watchLater: [], counts: { watchLater: 0 } })
+    await flush()
+    expect(api.add).toHaveBeenCalledWith('liked', 'v2')
+    expect(api.remove).toHaveBeenCalledWith('watchLater', 'v1')
   })
 
-  it('removes one entry and clears all', () => {
-    const store = createLibraryStore(memoryStorage())
-    store.recordView('u1', 'a', 0)
-    store.recordView('u1', 'b', 0)
-    store.removeFromHistory('u1', 'a')
-    expect(store.get('u1').history.map((h) => h.id)).toEqual(['b'])
-    store.clearHistory('u1')
-    expect(store.get('u1').history).toEqual([])
+  it('rolls back and reports when the server refuses', async () => {
+    const failure = new Error('nope')
+    const { store, onError } = setup({ add: vi.fn(async () => Promise.reject(failure)) })
+    store.setUser('u1')
+    await flush()
+    store.toggle('subscriptions', 'c1')
+    expect(store.get().subscriptions).toEqual(['c1'])
+    await flush()
+    expect(store.get()).toMatchObject({ subscriptions: [], counts: { subscriptions: 0 } })
+    expect(onError).toHaveBeenCalledWith(failure)
   })
 
-  it('toggles list membership and reports it', () => {
-    const store = createLibraryStore(memoryStorage())
-    expect(store.toggle('u1', 'liked', 'a')).toBe(true)
-    expect(store.toggle('u1', 'liked', 'b')).toBe(true)
-    expect(store.get('u1').liked).toEqual(['b', 'a'])
-    expect(store.toggle('u1', 'liked', 'a')).toBe(false)
-    expect(store.get('u1').liked).toEqual(['b'])
+  it('sends rapid clicks on one button in order', async () => {
+    const first = deferred()
+    const calls: string[] = []
+    const { store } = setup({
+      add: vi.fn(async (_l, id) => {
+        calls.push(`add ${id}`)
+        return first.promise
+      }),
+      remove: vi.fn(async (_l, id) => {
+        calls.push(`remove ${id}`)
+      }),
+    })
+    store.setUser('u1')
+    await flush()
+    store.toggle('liked', 'v2')
+    store.toggle('liked', 'v2')
+    await flush()
+    expect(calls).toEqual(['add v2'])
+    first.resolve()
+    await flush()
+    expect(calls).toEqual(['add v2', 'remove v2'])
+    expect(store.get().liked).toEqual([])
   })
 
-  it('keeps users apart and persists across store instances', () => {
-    const storage = memoryStorage()
-    const real = '6b05987e27f379bcf4ea0af4'
-    createLibraryStore(storage).toggle('u1', 'watchLater', real)
-    const fresh = createLibraryStore(storage)
-    expect(fresh.get('u1').watchLater).toEqual([real])
-    expect(fresh.get('u2').watchLater).toEqual([])
+  it('ignores answers that arrive after the user changed', async () => {
+    const late = deferred()
+    const { store, onError } = setup({ add: vi.fn(() => late.promise) })
+    store.setUser('u1')
+    await flush()
+    store.toggle('liked', 'v2')
+    store.setUser('u2')
+    late.reject(new Error('late'))
+    await flush()
+    expect(onError).not.toHaveBeenCalled()
+    expect(store.get().liked).toEqual([])
   })
 
-  it('drops ids from the old sample catalogue when loading', () => {
-    const storage = memoryStorage()
-    const real = '6b05987e27f379bcf4ea0af4'
-    storage.setItem('reelstack:library:u1', JSON.stringify({ watchLater: ['jwt-rotation', real], history: [{ id: 'black-holes', progress: 0.5, watchedAt: '2026-01-01' }] }))
-    const state = createLibraryStore(storage).get('u1')
-    expect(state.watchLater).toEqual([real])
-    expect(state.history).toEqual([])
-  })
+  it('history: no progress while paused; clear bumps the version', async () => {
+    const { store, api } = setup()
+    store.setUser('u1')
+    await flush()
+    store.recordProgress('v1', 12)
+    await flush()
+    expect(api.progress).toHaveBeenCalledTimes(1)
 
-  it('notifies subscribers on change', () => {
-    const store = createLibraryStore(memoryStorage())
-    let calls = 0
-    const off = store.subscribe(() => calls++)
-    store.toggle('u1', 'subscriptions', 'c1')
-    off()
-    store.toggle('u1', 'subscriptions', 'c2')
-    expect(calls).toBe(1)
+    store.setHistoryPaused(true)
+    store.recordProgress('v1', 20)
+    await flush()
+    expect(api.progress).toHaveBeenCalledTimes(1)
+    expect(api.pauseHistory).toHaveBeenCalledWith(true)
+
+    const version = store.get().historyVersion
+    store.clearHistory()
+    expect(store.get()).toMatchObject({ historyVersion: version + 1, counts: { history: 0 } })
   })
 })
